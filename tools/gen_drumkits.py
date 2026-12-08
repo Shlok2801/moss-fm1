@@ -366,6 +366,82 @@ KITS = [
         TOMHI=S("sine", 160, 3, 30, 6, 340, 104, 1.5, 40, 20, "white", 16, 0, 40, ("lp", 2500, .1)))),
 ]
 
+# (MOSS v2) the MOSS bank: four kits for minimal, dub and downtempo sets. They come after SYN1..SYN4 (drums.c
+# DRUM_MOSS), so every kit number SLOOP saved stays the same. Soft attacks, short tails, dark hats, woody
+# percussion: room for the delay and reverb sends to do the work
+MOSS_KITS = [
+    ("MOSS", "MINIMAL", 0, kit(K808,                       # the MOSS minimal kit: round, short, dry
+        KICK=S("sine", 52, 16, 22, 10, 300, 124, click=20, drive=14, filt=("lp", 2600, .1, "all")),
+        KICK2=S("sine", 46, 10, 30, 20, 700, 122, click=10, drive=20, filt=("lp", 1200, .1, "all")),
+        SNARE=S("tri", 230, 3, 10, 0, 50, 70, 1.6, 40, 16, "white", 80, 0, 90, ("bp", 2800, .3)),
+        SNARE2=S("tri", 900, 0, 5, 0, 16, 80, 1.5, 40, 24, "white", 50, 0, 18, ("hp", 3200, .3)),   # snap
+        CLAP=dict(nlev=110, ndec=120, filt=("bp", 1300, .45), hpf=800),
+        CHH=S(None, 220, src="metal", nlev=96, ndec=22, filt=("bp", 8200, .45), hpf=7000, click=4),
+        OHH=S(None, 220, src="metal", nlev=92, nhold=6, ndec=170, filt=("bp", 8000, .45), hpf=6800),
+        TOMLO=S("sine", 120, 5, 30, 6, 160, 112, click=6),
+        TOMHI=S("sine", 180, 5, 30, 6, 140, 110, click=6),
+        CRASH=S(None, 230, src="cym", nlev=80, nhold=6, ndec=1200, filt=("bp", 6000, .3), hpf=4000),
+        RIDE=S(None, 300, src="metal", nlev=84, ndec=700, filt=("bp", 6400, .55), hpf=4200, click=8),
+        SHAKER=S(None, src="white", nlev=86, nhold=6, ndec=40, filt=("bp", 6800, .35)),
+        CONGA=S("sine", 360, 4, 15, 4, 110, 112, 1.5, 24, 18),
+        RIM=S("tri", 1500, 0, 4, 0, 16, 96, 1.47, 60, 30, "white", 30, 0, 5, ("bp", 2400, .5, "all")),
+        COWBELL=S("sine", 820, 2, 6, 0, 60, 104, 2.0, 50, 10),                    # a wooden blip
+        CLAVE=S("sine", 1800, 0, 5, 0, 30, 104, click=10))),
+    ("DUB", "DUB TECHNO", 0, kit(K909,                     # deep, round, a resonant rim for the delay
+        KICK=S("sine", 48, 18, 26, 16, 420, 124, click=16, drive=20, filt=("lp", 1600, .15, "all")),
+        KICK2=S("sine", 42, 8, 40, 40, 1100, 122, click=8, drive=30, filt=("lp", 700, .2, "all")),
+        SNARE=S("tri", 200, 4, 12, 0, 80, 70, 1.6, 50, 14, "white", 90, 0, 220, ("bp", 1800, .4)),
+        SNARE2=S("tri", 240, 4, 10, 0, 60, 70, 1.6, 50, 20, "white", 86, 0, 160, ("bp", 2600, .35)),
+        CLAP=dict(nlev=112, ndec=260, filt=("bp", 1000, .5), hpf=500),
+        CHH=S(None, 210, src="metal", nlev=94, ndec=30, filt=("bp", 6800, .5), hpf=5600, click=4),
+        OHH=S(None, 210, src="metal", nlev=90, nhold=10, ndec=320, filt=("bp", 6600, .5), hpf=5400),
+        TOMLO=S("sine", 90, 4, 40, 10, 320, 114, 1.5, 30, 8, "white", 12, 0, 30, ("lp", 1400, .1)),
+        TOMHI=S("sine", 135, 4, 40, 10, 280, 112, 1.5, 30, 8, "white", 12, 0, 30, ("lp", 1800, .1)),
+        CRASH=S(None, 200, src="cym", nlev=78, nhold=10, ndec=2200, filt=("lp", 5000, .2), hpf=2500),
+        RIDE=S(None, 260, src="metal", nlev=80, ndec=1100, filt=("bp", 5200, .6), hpf=3200, click=6),
+        SHAKER=S(None, src="white", nlev=80, nhold=10, ndec=60, filt=("bp", 5200, .4)),
+        CONGA=S("sine", 260, 4, 20, 6, 180, 112, 1.5, 24, 12),
+        RIM=S("tri", 1200, 0, 4, 0, 24, 96, 1.47, 70, 24, "white", 30, 0, 8, ("bp", 1900, .7, "all")),
+        COWBELL=S("bell", 480, 0, 5, 4, 200, 100, filt=("bp", 1800, .6, "all")),
+        CLAVE=S("sine", 1400, 0, 5, 0, 40, 100, click=6))),
+    ("MICRO", "MICROHOUSE", 0x01, kit(K808,                # clicks and ticks: tiny, dry, precise
+        KICK=S("sine", 56, 22, 14, 4, 150, 124, click=50, drive=18),
+        KICK2=S("sine", 62, 14, 10, 2, 90, 122, click=60, drive=10),               # a click kick
+        SNARE=S("tri", 1600, 0, 4, 0, 12, 84, 1.5, 40, 50, "white", 70, 0, 14, ("hp", 4000, .3)),
+        SNARE2=S(None, src="chip", nlev=90, ndec=20, chip=3000, filt=("bp", 4000, .4)),
+        CLAP=dict(nlev=108, ndec=60, filt=("bp", 1800, .5), hpf=1200),
+        CHH=S(None, 240, src="metal", nlev=92, ndec=12, filt=("hp", 10500, .3), hpf=10000, click=8),
+        OHH=S(None, 240, src="metal", nlev=88, nhold=4, ndec=80, filt=("hp", 9800, .3), hpf=9200),
+        TOMLO=S("sine", 220, 8, 10, 2, 60, 110, click=14),
+        TOMHI=S("sine", 330, 8, 10, 2, 50, 108, click=14),
+        CRASH=S(None, 300, src="chip", nlev=70, ndec=400, chip=6000, filt=("hp", 6000, .2)),
+        RIDE=S(None, 320, src="metal", nlev=80, ndec=380, filt=("bp", 7600, .6), hpf=5600, click=10),
+        SHAKER=S(None, src="white", nlev=84, nhold=2, ndec=18, filt=("bp", 9000, .4)),
+        CONGA=S("sine", 520, 6, 8, 2, 60, 110, 2.1, 30, 20),
+        RIM=S("tri", 2200, 0, 3, 0, 10, 96, 1.47, 50, 40, "white", 40, 0, 4, ("bp", 3200, .5, "all")),
+        COWBELL=S("square", 1100, 0, 4, 0, 24, 90, filt=("bp", 2600, .6, "all")),
+        CLAVE=S("sine", 3000, 0, 3, 0, 14, 104, click=16))),
+    ("FOREST", "ORGANIC", 0, kit(K808,                     # woody and soft: downtempo, brushes, hand drums
+        KICK=S("sine", 56, 10, 30, 8, 260, 120, click=12, src="white", nlev=24, ndec=8,
+               filt=("lp", 1500, .1)),
+        KICK2=S("sine", 50, 6, 40, 14, 500, 118, click=8, filt=("lp", 900, .1, "all")),
+        SNARE=S("tri", 210, 2, 10, 0, 50, 40, src="white", nlev=86, nhold=24, ndec=260,   # brush
+                filt=("bp", 3200, .2)),
+        SNARE2=S("tri", 260, 3, 10, 0, 60, 76, 1.6, 40, 20, "white", 80, 0, 110, ("bp", 2400, .3)),
+        CLAP=S(None, src="clap", nlev=104, ndec=180, filt=("bp", 1600, .3), hpf=700),   # a soft hand clap
+        CHH=S(None, src="white", nlev=84, nhold=4, ndec=30, filt=("bp", 7000, .35), hpf=5000),
+        OHH=S(None, src="white", nlev=80, nhold=20, ndec=240, filt=("bp", 6400, .35), hpf=4600),
+        TOMLO=S("sine", 140, 4, 20, 4, 200, 112, 1.6, 34, 14),                     # hand drum low
+        TOMHI=S("sine", 210, 4, 20, 4, 170, 110, 1.6, 34, 14),
+        CRASH=S(None, 260, src="cym", nlev=72, nhold=10, ndec=2600, filt=("bp", 5000, .3), hpf=3000),
+        RIDE=S(None, 340, src="cym", nlev=78, ndec=1800, filt=("bp", 5800, .4), hpf=3400, click=10),
+        SHAKER=S(None, src="white", nlev=84, nhold=20, ndec=50, filt=("bp", 5600, .3)),
+        CONGA=S("sine", 300, 3, 20, 4, 170, 112, 1.5, 30, 16),
+        RIM=S("sine", 900, 0, 4, 0, 30, 100, 2.3, 50, 14),                         # a log
+        COWBELL=S("sine", 620, 0, 4, 0, 90, 100, 2.76, 40, 8),                     # a wood bar
+        CLAVE=S("sine", 2200, 0, 4, 0, 36, 104, click=8))),
+]
+
 
 # (2.7) the kicks heard on a small speaker: a 50 Hz sine is felt on a big system, but the FM-1's speaker,
 # a phone or earbuds play nothing below ~100 Hz, so only the click was left ("a crackle, very quiet"). The
@@ -391,8 +467,11 @@ def punch(k):
 def main(path):
     levels = json.loads(LEVELS_FILE.read_text()) if LEVELS_FILE.exists() else {}
     L = ["/* generated by tools/gen_drumkits.py */", "#pragma once",
-         f"#define DS_NKITS {len(KITS)}u", "static const dkit_t DS_KITS[DS_NKITS] = {"]
-    for name, style, crush, k in KITS:
+         f"#define DS_NKITS {len(KITS)}u",
+         f"#define DS_NMOSS {len(MOSS_KITS)}u                 /* (MOSS v2) after the SLOOP kits in DS_KITS */",
+         f"#define DS_NALL {len(KITS) + len(MOSS_KITS)}u",
+         "static const dkit_t DS_KITS[DS_NALL] = {"]
+    for name, style, crush, k in KITS + MOSS_KITS:
         k = punch(copy.deepcopy(k))
         assert len(name) <= 8 and len(style) <= 12, name
         L.append(f'    {{"{name}", "{style}", 0x{crush:02X}, {{')
@@ -405,8 +484,10 @@ def main(path):
     L.append("};")
     L.append("#define DS_KIT_NAME_LIST " + ", ".join(f'"{k[0]}"' for k in KITS))
     L.append("#define DS_KIT_STYLE_LIST " + ", ".join(f'"{k[1]}"' for k in KITS))
+    L.append("#define DS_MOSS_NAME_LIST " + ", ".join(f'"{k[0]}"' for k in MOSS_KITS))
+    L.append("#define DS_MOSS_STYLE_LIST " + ", ".join(f'"{k[1]}"' for k in MOSS_KITS))
     Path(path).write_text("\n".join(L) + "\n")
-    print(f"drum kits: {len(KITS)} synthesised -> {path}")
+    print(f"drum kits: {len(KITS)} synthesised + {len(MOSS_KITS)} MOSS -> {path}")
 
 
 if __name__ == "__main__":
