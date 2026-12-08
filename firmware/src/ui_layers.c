@@ -1159,7 +1159,8 @@ UI_SMALL static void hold_screen_draw(void)
  *   keys 1..4 mute tracks, 5..8 solo, 9 fill (held), 10 BREAK (drums and bass out / back), 11 delay throw,
  *   12 reverb throw, 13 KILL LOW, 14 FREEZE, 15 LOOP 8 (held), 16 tap tempo
  *   (v2) black keys F#3 G#3 A#3 C#4: the target track's pattern A..D (PATTERNS PER TRACK), D#4 F#4 G#4 A#4: the
- *   whole section A..D; both on the next bar (OCT- held: at once) */
+ *   whole section A..D; both on the next bar (OCT- held: at once); C#5 MOTION recording on / off, D#5 clear the
+ *   target's motion */
 /* perf_on, perf_shown_last, perf_brk, perf_dt (the drum target, 0 the kit, 1..16 a sound): ui_draw.c */
 static int8_t perf_fx = -1;                             /* the punch-in a PERFORM key holds */
 static uint16_t perf_down;                              /* the white keys held */
@@ -1269,12 +1270,69 @@ UI_SMALL static void perf_key(uint32_t k, uint32_t down)
         tap_tempo();
     }
 }
+/* (MOSS v2) MOTION RECORDING: armed (C#5) and playing, a PERFORM knob that moves a track's filter, decay or delay
+ * writes that value as a parameter lock on the step the track is playing, so the move plays back every pass
+ * (SLOOP's locks: SEQ + step + PRESETS edits them, step by step). A track holds NLOCK (24) of them; D#5 clears the
+ * target track's filter, decay and delay locks. Not recorded: the master filter, the swing, the drum sends (not
+ * a track's lockable values) */
+static uint8_t perf_motion;
+static uint8_t perf_full_said;
+UI_SMALL static int motion_param(uint32_t id) { return id == P_TFLT || id == P_DEC || id == P_DLY; }
+UI_SMALL static void motion_write(track_t *t, uint32_t id)
+{
+    uint32_t i, k, fr = NLOCK, idx;
+    if (!perf_motion || !song.playing || t->seq_abs == SEQ_NONE || !p_lockable(id))
+        return;
+    idx = t->seq_idx % trk_len(t);
+    fm1_irq_off();
+    for (i = 0; i < NLOCK; i++) {
+        if (t->lock[i].step == idx && t->lock[i].param == id)
+            break;
+        if (t->lock[i].step == LOCK_FREE && fr == NLOCK)
+            fr = i;
+    }
+    if (i == NLOCK)
+        i = fr;
+    if (i < NLOCK) {
+        t->lock[i].step = (uint8_t)idx;
+        t->lock[i].param = (uint8_t)id;
+        t->lock[i].val = t->p[id];
+        for (k = 0; k < t->lk_n && k < NLOCK; k++)    /* (a lock of it in force here: the new value is its value, so
+                                                     * the next step still brings the base back) */
+            if (t->lk_param[k] == id)
+                t->lk_set[k] = t->p[id];
+    }
+    fm1_irq_on();
+    if (i == NLOCK && !perf_full_said) {
+        ui_message("LOCKS FULL");
+        perf_full_said = 1;
+    }
+}
+UI_SMALL static void motion_clear(track_t *t)
+{
+    uint32_t i;
+    fm1_irq_off();
+    locks_restore(t);
+    for (i = 0; i < NLOCK; i++)
+        if (t->lock[i].step != LOCK_FREE && motion_param(t->lock[i].param))
+            t->lock[i].step = LOCK_FREE, t->lock[i].param = 0, t->lock[i].val = 0;
+    fm1_irq_on();
+}
 UI_SMALL static void perf_black(uint32_t b)
 {
-    if (b < 4u)
+    if (b < 4u) {
         pattern_ask(song.sel, b);
-    else if (b < 8u)
+    } else if (b < 8u) {
         perf_scene(b - 4u);
+    } else if (b == 8u) {                               /* C#5: MOTION on / off */
+        perf_motion ^= 1u;
+        perf_full_said = 0;
+        ui_message(perf_motion ? "MOTION REC" : "MOTION OFF");
+    } else if (b == 9u) {                               /* D#5: the target track's motion gone */
+        motion_clear(TSEL);
+        ui_message("MOTION CLEARED");
+    }
+    ui.force = 1;
 }
 /* what the target is: a synth track, the drum kit, or one drum sound (lane + 1) */
 UI_SMALL static uint32_t perf_lane(void) { return song.sel == TRK_DRUM ? perf_dt : 0u; }
@@ -1315,18 +1373,25 @@ UI_SMALL static void perf_input(uint32_t pressed)
                                                          * target, its filter alone (KNOB 2 has the decay) */
             track_t *bt = &trk[0];
             bt->p[P_TFLT] = (int16_t)clamp(bt->p[P_TFLT] + s, -64, 0);
-            if (song.sel != 0u)
+            motion_write(bt, P_TFLT);
+            if (song.sel != 0u) {
                 bt->p[P_DEC] = (int16_t)clamp(bt->p[P_DEC] + s, 0, 127);
+                motion_write(bt, P_DEC);
+            }
         } else if (k == 1u) {
-            if (song.sel == 0u)                         /* (MOSS) the bass is the target: KNOB 1 is its filter already,
+            if (song.sel == 0u) {                       /* (MOSS) the bass is the target: KNOB 1 is its filter already,
                                                          * so this is its DECAY, not the same filter twice */
                 t->p[P_DEC] = (int16_t)clamp(t->p[P_DEC] + accel(EN_K2, s, 127), 0, 127);
-            else
+                motion_write(t, P_DEC);
+            } else {
                 t->p[P_TFLT] = (int16_t)clamp(t->p[P_TFLT] + accel(EN_K2, s, 127), -64, 63);
+                motion_write(t, P_TFLT);
+            }
         } else if (k == 2u) {
-            if (!is_drum(t))
+            if (!is_drum(t)) {
                 t->p[P_DLY] = (int16_t)clamp(t->p[P_DLY] + accel(EN_K3, s, 127), 0, 127);
-            else if (!ln)
+                motion_write(t, P_DLY);
+            } else if (!ln)
                 song.g[G_DRDLY] = (int16_t)clamp(song.g[G_DRDLY] + accel(EN_K3, s, 127), 0, 127);
             else
                 drum_sdly[ln - 1u] = (uint8_t)clamp(drum_sdly[ln - 1u] + s, 0, DRUM_SEND_MAX);
@@ -1390,6 +1455,10 @@ static void perf_draw(void)
             sub[n++] = '>', sub[n++] = (char)('A' + pat_req[sel % NTRK] - 1);
         sub[n] = 0;
     }
+    if (perf_motion) {                                  /* (MOSS v2) MOTION armed: the title red, as recording */
+        uint32_t n = str_len(sub);
+        str_cpy(sub + n, " motion", sizeof sub - n);
+    }
     {   /* the four knobs: bass, the target's filter, delay, swing */
         const track_t *bt = &trk[0];
         fmt_int(v[0], (bt->p[P_TFLT] + 64) * 100 / 64);
@@ -1421,7 +1490,7 @@ static void perf_draw(void)
             ratio[3] = t->p[P_SSWING] * 10;
         }
     }
-    layer_title("perform", sub, TE_COL[TRK_DRUM], &head);
+    layer_title("perform", sub, perf_motion ? TE_RED : TE_COL[TRK_DRUM], &head);
     tiles_draw(tl, &tiles);
     {
         uint8_t m = ui.msg_t;

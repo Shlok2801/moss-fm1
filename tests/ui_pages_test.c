@@ -1512,6 +1512,31 @@ int main(int argc, char **argv)
                 check(live_req == 1, "PERFORM (MOSS v2): black key 6: the whole section B on the next bar");
                 live_req = -1; pat_cur[sl] = -1;
             }
+            {   /* (MOSS v2) MOTION: C#5 arms it; a knob turn writes a lock on the step playing; D#5 clears them */
+                uint32_t i, nl = 0, at = 0;
+                int16_t tf = trk[1].p[P_TFLT];
+                encs[panel.enc[EN_ALGO]] = 1; frame();
+                key(PUNCH_BLACK[8]);
+                check(perf_motion == 1u, "PERFORM (MOSS v2): C#5: MOTION recording armed");
+                ui.force = 1; frame(); ppm("live-perform-motion");
+                encs[panel.enc[EN_K2]] = 5; frame();
+                for (i = 0; i < NLOCK; i++)
+                    if (trk[1].lock[i].step != LOCK_FREE && trk[1].lock[i].param == P_TFLT)
+                        nl++, at = trk[1].lock[i].val == trk[1].p[P_TFLT];
+                check(song.sel == 1u && nl == 1u && at && trk[1].p[P_TFLT] != tf,
+                      "PERFORM (MOSS v2): MOTION: the filter turned: a lock of it on the step playing");
+                key(PUNCH_BLACK[9]);
+                for (nl = 0, i = 0; i < NLOCK; i++)
+                    nl += trk[1].lock[i].step != LOCK_FREE;
+                check(nl == 0u, "PERFORM (MOSS v2): D#5: the target's motion cleared");
+                key(PUNCH_BLACK[8]);
+                encs[panel.enc[EN_K2]] = 5; frame();
+                for (nl = 0, i = 0; i < NLOCK; i++)
+                    nl += trk[1].lock[i].step != LOCK_FREE;
+                check(!perf_motion && nl == 0u, "PERFORM (MOSS v2): MOTION off: a turn records nothing");
+                trk[1].p[P_TFLT] = tf;
+                encs[panel.enc[EN_ALGO]] = -1; frame();
+            }
             fm1_in.notes |= 1u << key_of_white(10); frame();
             check(thr_perf == 2u, "PERFORM (MOSS): key 11 held: the delay throw");
             fm1_in.notes &= ~(1u << key_of_white(10)); frame();
