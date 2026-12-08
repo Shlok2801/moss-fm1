@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* MOSS v1: each drum sound's own share of the kit's delay and reverb sends (drums.c drum_sdly / drum_srev).
- * The shares default to full, so a project from SLOOP sounds the same; a sound at 0 sends nothing, and a
- * sound at half sends about half. Checked on a synthesised kit and a sampled kit. */
+/* MOSS v1: each drum sound's own delay and reverb sends (drums.c drum_sdly / drum_srev).
+ * 0 = KIT (the default: the kit's DLY / REV send, so a project from SLOOP sounds the same); 1 .. DRUM_SEND_MAX = the
+ * sound's own send 0 .. 100 %, whatever the kit's send is: with the kit's DLY at 0 (SLOOP's default) one sound
+ * alone can echo. Checked on a sampled kit and a synthesised kit. */
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
@@ -46,34 +47,38 @@ int main(void)
     uint32_t i;
     host_tracks_init();
     for (i = 0; i < DRUM_LANES; i++)
-        assert(drum_sdly[i] == DRUM_SEND_MAX && drum_srev[i] == DRUM_SEND_MAX);   /* the default: as SLOOP */
-    song.g[G_DRDLY] = 127;
-    song.g[G_DRREV] = 127;
+        assert(drum_sdly[i] == DRUM_SEND_KIT && drum_srev[i] == DRUM_SEND_KIT);   /* the default: as SLOOP */
     for (i = 0; i < 2u; i++) {
         uint32_t kit = KITS[i];
-        uint64_t d0, r0, y0, d1, r1, y1, d2, r2, y2, d3, r3, y3;
+        uint64_t d0, r0, y0, d1, r1, y1, d2, r2, y2, d3, r3, y3, d4, r4, y4;
 
-        shares(DRUM_SEND_MAX, DRUM_SEND_MAX);       /* full: kick and rim both reach both buses */
+        song.g[G_DRDLY] = 0, song.g[G_DRREV] = 0;   /* the kit dry (SLOOP's DLY default) */
+        shares(DRUM_SEND_KIT, DRUM_SEND_KIT);
         hit(kit, KICK, &d0, &r0, &y0);
-        assert(d0 > 10000u && r0 > 1000u && y0 > 1000u);
+        assert(d0 > 10000u && r0 == 0u && y0 == 0u);   /* KIT follows the kit: nothing */
 
-        shares(0, DRUM_SEND_MAX);                   /* delay only on the rim */
-        drum_sdly[lane_of_note(RIM)] = DRUM_SEND_MAX;
+        drum_sdly[lane_of_note(RIM)] = DRUM_SEND_MAX;  /* the rim's own delay, full: the bug, fixed */
         hit(kit, KICK, &d1, &r1, &y1);
-        assert(y1 == 0u);                           /* the kick: no echo */
-        assert(near(d1, d0) && near(r1, r0));       /* its dry sound and reverb unchanged */
+        assert(y1 == 0u && near(d1, d0));           /* the kick: still no echo */
         hit(kit, RIM, &d2, &r2, &y2);
-        assert(d2 > 1000u && y2 > 100u);            /* the rim: echoes */
+        assert(d2 > 1000u && y2 > 100u && r2 == 0u);  /* the rim alone echoes */
 
-        shares(7, 0);                               /* half the delay, no reverb, on every sound */
+        song.g[G_DRDLY] = 127;                      /* the kit's send full: KIT sounds take it, own ones keep theirs */
+        drum_sdly[lane_of_note(RIM)] = 1;           /* the rim at 0 %: dry, whatever the kit */
         hit(kit, KICK, &d3, &r3, &y3);
-        assert(r3 == 0u);
-        assert(near(d3, d0));                       /* the dry sound never changes */
-        assert(y3 * 10u > y0 * 3u && y3 * 10u < y0 * 7u);   /* 7/15 of the send: between 30 and 70 % */
-        printf("kit %u: kick dly full %llu, rim-only kick %llu / rim %llu, half %llu\n", kit,
-               (unsigned long long)y0, (unsigned long long)y1, (unsigned long long)y2, (unsigned long long)y3);
+        assert(y3 > 100u);
+        hit(kit, RIM, &d4, &r4, &y4);
+        assert(y4 == 0u);
+
+        shares(8, DRUM_SEND_KIT);                   /* 50 % own delay on every sound vs the kit full */
+        { uint64_t d5, r5, y5;
+          hit(kit, KICK, &d5, &r5, &y5);
+          assert(near(d5, d3));                     /* the dry sound never changes */
+          assert(y5 * 10u > y3 * 3u && y5 * 10u < y3 * 7u);
+          printf("kit %u: rim own %llu, kick under kit-full %llu, kick at 50%% %llu\n", kit,
+                 (unsigned long long)y2, (unsigned long long)y3, (unsigned long long)y5); }
+        shares(DRUM_SEND_KIT, DRUM_SEND_KIT);
     }
-    shares(DRUM_SEND_MAX, DRUM_SEND_MAX);
-    puts("moss sends: default as SLOOP, a sound at 0 sends nothing, the rest unchanged, a half share about half PASS");
+    puts("moss sends: KIT as SLOOP, a sound's own send works with the kit's at 0, 0 % keeps it dry, 50 % about half PASS");
     return 0;
 }

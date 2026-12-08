@@ -389,7 +389,7 @@ int main(void)
     host_tracks_init();
     song.g[G_DRDLY] = 0;
     for (i = 0; i < DRUM_LANES; i++)
-        drum_sdly[i] = 15, drum_srev[i] = 15, drum_sswg[i] = 0;
+        drum_sdly[i] = 0, drum_srev[i] = 0, drum_sswg[i] = 0;
     proj_apply(&q, 1);
     {
         uint32_t m = 1;
@@ -397,7 +397,7 @@ int main(void)
             m &= drum_sdly[i] == i % 16u && drum_srev[i] == 15u - i && drum_sswg[i] == (i * 7u) % 16u;
         bad += check("(MOSS) capture -> apply: each drum sound's delay and reverb share and swing", m);
         for (i = 0; i < DRUM_LANES; i++)
-            drum_sdly[i] = 15, drum_srev[i] = 15, drum_sswg[i] = 0;
+            drum_sdly[i] = 0, drum_srev[i] = 0, drum_sswg[i] = 0;
     }
     ok = q.drdly == 77 && song.g[G_DRDLY] == 77 && trk[2].p[P_SLEN] == 7 && trk[1].step[2].n == 2 && trk[1].step[2].lvl == 0x0D && song.g[G_DUST] == 33 &&
          dstep_has(&TDRUM->dstep[9], 4) && dstep_lvl(&TDRUM->dstep[9], 4) == LV_SOFT && dstep_rat(&TDRUM->dstep[9], 4) == 1u &&

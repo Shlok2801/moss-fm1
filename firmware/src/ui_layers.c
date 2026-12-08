@@ -1232,12 +1232,18 @@ UI_SMALL static void perf_input(uint32_t pressed)
             continue;
         ui.hot_col = (uint8_t)k;
         ui.hot_t = 40;
-        if (k == 0u) {                                  /* BASS: track 1, filter and decay together */
+        if (k == 0u) {                                  /* BASS: track 1, filter and decay together; with track 1 the
+                                                         * target, its filter alone (KNOB 2 has the decay) */
             track_t *bt = &trk[0];
             bt->p[P_TFLT] = (int16_t)clamp(bt->p[P_TFLT] + s, -64, 0);
-            bt->p[P_DEC] = (int16_t)clamp(bt->p[P_DEC] + s, 0, 127);
+            if (song.sel != 0u)
+                bt->p[P_DEC] = (int16_t)clamp(bt->p[P_DEC] + s, 0, 127);
         } else if (k == 1u) {
-            t->p[P_TFLT] = (int16_t)clamp(t->p[P_TFLT] + accel(EN_K2, s, 127), -64, 63);
+            if (song.sel == 0u)                         /* (MOSS) the bass is the target: KNOB 1 is its filter already,
+                                                         * so this is its DECAY, not the same filter twice */
+                t->p[P_DEC] = (int16_t)clamp(t->p[P_DEC] + accel(EN_K2, s, 127), 0, 127);
+            else
+                t->p[P_TFLT] = (int16_t)clamp(t->p[P_TFLT] + accel(EN_K2, s, 127), -64, 63);
         } else if (k == 2u) {
             if (!is_drum(t))
                 t->p[P_DLY] = (int16_t)clamp(t->p[P_DLY] + accel(EN_K3, s, 127), 0, 127);
@@ -1258,7 +1264,7 @@ static void perf_draw(void)
     static uint32_t head, tiles, foot;
     static tile_t tl[16];
     static char v[4][10], sub[24];
-    static const char *const LAB[4] = {"bass", "filter", "delay", "swing"};
+    static const char *const LAB[4] = {"bass", "filter", "delay", "swing"}, *const LAB1[4] = {"bass", "decay", "delay", "swing"};
     static const char *const ACT[16] = {"mute 1", "mute 2", "mute 3", "mute 4", "solo 1", "solo 2", "solo 3", "solo 4",
                                         "fill", "break", "echo", "verb", "kill lo", "freeze", "loop", "tap"};
     const char *val[4] = {v[0], v[1], v[2], v[3]};
@@ -1302,8 +1308,13 @@ static void perf_draw(void)
         const track_t *bt = &trk[0];
         fmt_int(v[0], (bt->p[P_TFLT] + 64) * 100 / 64);
         ratio[0] = (bt->p[P_TFLT] + 64) * 1000 / 64;
-        fmt_int(v[1], t->p[P_TFLT]);
-        ratio[1] = (t->p[P_TFLT] + 64) * 1000 / 127;
+        if (sel == 0u) {                                /* the bass the target: KNOB 2 its decay */
+            fmt_int(v[1], t->p[P_DEC] * 100 / 127);
+            ratio[1] = t->p[P_DEC] * 1000 / 127;
+        } else {
+            fmt_int(v[1], t->p[P_TFLT]);
+            ratio[1] = (t->p[P_TFLT] + 64) * 1000 / 127;
+        }
         if (!is_drum(t)) {
             fmt_int(v[2], t->p[P_DLY] * 100 / 127);
             ratio[2] = t->p[P_DLY] * 1000 / 127;
@@ -1311,8 +1322,8 @@ static void perf_draw(void)
             fmt_int(v[2], song.g[G_DRDLY] * 100 / 127);
             ratio[2] = song.g[G_DRDLY] * 1000 / 127;
         } else {
-            fmt_int(v[2], (int32_t)drum_sdly[ln - 1u] * 100 / DRUM_SEND_MAX);
-            ratio[2] = (int32_t)drum_sdly[ln - 1u] * 1000 / DRUM_SEND_MAX;
+            moss_send_txt(v[2], drum_sdly[ln - 1u]);
+            ratio[2] = drum_sdly[ln - 1u] ? drum_send_pct(drum_sdly[ln - 1u]) * 10 : -1;
         }
         if (is_drum(t) && ln) {
             uint32_t sw = drum_sswg[ln - 1u];
@@ -1329,7 +1340,7 @@ static void perf_draw(void)
     {
         uint8_t m = ui.msg_t;
         ui.msg_t = 0;
-        te_dials(184, LAB, val, ratio, 0x9E3779B1u, &foot);
+        te_dials(184, sel == 0u ? LAB1 : LAB, val, ratio, 0x9E3779B1u ^ (sel == 0u), &foot);
         ui.msg_t = m;
     }
 }

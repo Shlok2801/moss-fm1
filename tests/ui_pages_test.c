@@ -646,11 +646,11 @@ int main(int argc, char **argv)
             check(drum_page == 3, "DRUMS (MOSS): SELECT after SOUND: the SEND page");
             encs[panel.enc[EN_SELECT]] = 1; frame(); check(drum_page == 3, "DRUMS (MOSS): SEND is the last page");
             drum_lane = 4;
-            encs[panel.enc[EN_K2]] = -10; frame(); check(drum_sdly[4] == d0 - 10, "SEND (MOSS): KNOB 2 the sound's delay share");
-            encs[panel.enc[EN_K3]] = -99; frame(); check(drum_srev[4] == 0 && r0 == DRUM_SEND_MAX, "SEND (MOSS): KNOB 3 the reverb share, bounded");
+            encs[panel.enc[EN_K2]] = 10; frame(); check(d0 == DRUM_SEND_KIT && drum_sdly[4] == 10, "SEND (MOSS): KNOB 2 the sound's own delay, from KIT");
+            encs[panel.enc[EN_K3]] = 99; frame(); check(drum_srev[4] == DRUM_SEND_MAX && r0 == DRUM_SEND_KIT, "SEND (MOSS): KNOB 3 its own reverb, bounded");
             encs[panel.enc[EN_K4]] = 6; frame(); check(drum_sswg[4] == 6 && song.g[G_DRDLY] == g0, "SEND (MOSS): KNOB 4 the sound's own swing");
             drum_sdly[7] = 3; ui.force = 1; drums.hits = 1u | 1u << 4; frame(); ppm("live-send");
-            drum_sdly[4] = d0; drum_sdly[7] = DRUM_SEND_MAX; drum_srev[4] = r0; drum_sswg[4] = 0;
+            drum_sdly[4] = d0; drum_sdly[7] = DRUM_SEND_KIT; drum_srev[4] = r0; drum_sswg[4] = 0;
         }
         drum_page = 0; song.sel = 1; go_home(); ui.force = 1;
         transport_req = 1; frames(30); song.rec = 2u; frame(); ui.force = 1; frame(); ppm("live-tracks");
@@ -1499,17 +1499,32 @@ int main(int argc, char **argv)
             check(punch.req < 0, "PERFORM (MOSS): ... let go: the mix back");
             encs[panel.enc[EN_PRESET]] = -10; frame();
             check(song.g[G_FILT] < f0, "PERFORM (MOSS): PRESETS: the master DJ filter");
+            song.sel = 1; frame();
             encs[panel.enc[EN_K1]] = -6; frame();
             check(trk[0].p[P_TFLT] == (tf0 - 6 < -64 ? -64 : tf0 - 6 > 0 ? 0 : tf0 - 6) && trk[0].p[P_DEC] == dc0 - 6,
                   "PERFORM (MOSS): KNOB 1 BASS: track 1's filter and decay together");
+            trk[0].p[P_TFLT] = tf0; trk[0].p[P_DEC] = dc0;
+            song.sel = 0; ui.force = 1; frame();
+            {   /* the bass the target: KNOB 1 its filter alone, KNOB 2 its decay (they moved together before) */
+                int16_t t2 = trk[0].p[P_TFLT];
+                encs[panel.enc[EN_K1]] = -6; frame();
+                check(trk[0].p[P_TFLT] == (t2 - 6 < -64 ? -64 : t2 - 6) && trk[0].p[P_DEC] == dc0,
+                      "PERFORM (MOSS): track 1 the target: KNOB 1 its filter only");
+                t2 = trk[0].p[P_TFLT];
+                encs[panel.enc[EN_K2]] = -6; frame();
+                check(trk[0].p[P_TFLT] == t2 && trk[0].p[P_DEC] < dc0,
+                      "PERFORM (MOSS): track 1 the target: KNOB 2 its decay, not the same filter");
+                ui.force = 1; frame(); ppm("live-perform-bass");
+                trk[0].p[P_TFLT] = tf0; trk[0].p[P_DEC] = dc0;
+            }
             encs[panel.enc[EN_ALGO]] = 9; frame();
             tap(B_OCTUP); frames(2);
             check(song.sel == TRK_DRUM && perf_dt == 1u && perf_shown(), "PERFORM (MOSS): the drum track, OCT+: the first sound the target");
-            encs[panel.enc[EN_K3]] = -5; frame();
+            encs[panel.enc[EN_K3]] = 5; frame();
             encs[panel.enc[EN_K4]] = 3; frame();
-            check(drum_sdly[0] == DRUM_SEND_MAX - 5 && drum_sswg[0] == 3, "PERFORM (MOSS): KNOB 3 / 4: that sound's delay and swing");
+            check(drum_sdly[0] == 5 && drum_sswg[0] == 3, "PERFORM (MOSS): KNOB 3 / 4: that sound's delay and swing");
             ui.force = 1; frame(); ppm("live-perform-drums");
-            drum_sdly[0] = DRUM_SEND_MAX; drum_sswg[0] = 0; perf_dt = 0;
+            drum_sdly[0] = DRUM_SEND_KIT; drum_sswg[0] = 0; perf_dt = 0;
             song.g[G_FILT] = f0; trk[0].p[P_TFLT] = tf0; trk[0].p[P_DEC] = dc0;
             encs[panel.enc[EN_ALGO]] = -9; frame();
         }

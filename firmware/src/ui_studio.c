@@ -460,9 +460,9 @@ UI_SMALL static void drum_screen_draw(void)
                 }
                 if (drum_page == 2u && (drum_tune[i] || drum_dec[i]))
                     cv_rect(x + 3, y + 3, 4, 4, TE_DRUM);
-                if (drum_page == 3u) {                 /* SEND (MOSS): the sound's delay share as a bar along its foot */
-                    int32_t w = (int32_t)drum_sdly[i] * 50 / DRUM_SEND_MAX;
-                    if (w)
+                if (drum_page == 3u) {                 /* SEND (MOSS): the sound's own delay as a bar along its foot
+                                                        * (KIT: a dot, it follows the kit's send) */
+                    int32_t w = drum_sdly[i] ? 2 + drum_send_pct(drum_sdly[i]) * 48 / 100 : 2;
                         cv_rect(x + 3, y + 19, w, 2, pad_lit[i] ? C_BLACK : TE_DRUM);
                 }
                 te_text_c(x + 28, y + 4, LANE_SHORT[i], pad_lit[i] ? C_BLACK : i == drum_lane ? C_WHITE : TE_G3);
@@ -493,8 +493,8 @@ UI_SMALL static void drum_screen_draw(void)
                                                         * its own swing (FOLLOW: the track's SWG) */
             uint32_t sw = drum_sswg[drum_lane];
             str_cpy(v[0], LANE_SHORT[drum_lane], 8);
-            fmt_int(v[1], (int32_t)drum_sdly[drum_lane] * 100 / DRUM_SEND_MAX);
-            fmt_int(v[2], (int32_t)drum_srev[drum_lane] * 100 / DRUM_SEND_MAX);
+            moss_send_txt(v[1], drum_sdly[drum_lane]);
+            moss_send_txt(v[2], drum_srev[drum_lane]);
             if (sw) {
                 uint32_t n;
                 fmt_int(v[3], 50 + (int32_t)((sw - 1u) * 25u / (DRUM_SWG_MAX - 1u)));   /* 50 % straight .. 75 % */
@@ -505,8 +505,8 @@ UI_SMALL static void drum_screen_draw(void)
                 str_cpy(v[3], "follow", 12);
             }
             ratio[0] = (int32_t)drum_lane * 1000 / (DRUM_LANES - 1);
-            ratio[1] = (int32_t)drum_sdly[drum_lane] * 1000 / DRUM_SEND_MAX;
-            ratio[2] = (int32_t)drum_srev[drum_lane] * 1000 / DRUM_SEND_MAX;
+            ratio[1] = drum_sdly[drum_lane] ? drum_send_pct(drum_sdly[drum_lane]) * 10 : -1;
+            ratio[2] = drum_srev[drum_lane] ? drum_send_pct(drum_srev[drum_lane]) * 10 : -1;
             ratio[3] = sw ? (int32_t)sw * 1000 / DRUM_SWG_MAX : -1;
             te_dials(184, LD, val, ratio, 4u, &footer);
         } else if (drum_page == 2u) {                  /* SOUND (2.7): the sound, its TUNE and DECAY, the drums' level */

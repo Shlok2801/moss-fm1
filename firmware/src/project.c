@@ -469,7 +469,7 @@ UI_SMALL static void drum_tw_put(project_t *p)
         p->t[TRK_DRUM].e[l + 1u] = (int16_t)w[l];
     p->g[G_SAVE] = (int16_t)(DRUM_TW_MARK | drum_tw_sum(p->t[TRK_DRUM].e));
     for (l = 0; l < DRUM_LANES; l++) {               /* (MOSS) the sends and swings, zero = as SLOOP */
-        p->moss[l] = (uint8_t)((DRUM_SEND_MAX - drum_sdly[l]) | (DRUM_SEND_MAX - drum_srev[l]) << 4);
+        p->moss[l] = (uint8_t)(drum_sdly[l] | drum_srev[l] << 4);   /* 0 = KIT: an old project, as SLOOP */
         p->moss[16u + l / 2u] |= (uint8_t)((drum_sswg[l] & 15u) << (4u * (l & 1u)));
     }
 }
@@ -484,8 +484,8 @@ static void drum_tw_get(const project_t *p)
                 v |= 1u << b;
         drum_tune[l] = (int8_t)((int32_t)((v & 15u) ^ 8u) - 8);
         drum_dec[l] = (int8_t)((int32_t)(((v >> 4) & 7u) ^ 4u) - 4);
-        drum_sdly[l] = (uint8_t)(DRUM_SEND_MAX - (p->moss[l] & 15u));   /* (MOSS) */
-        drum_srev[l] = (uint8_t)(DRUM_SEND_MAX - (p->moss[l] >> 4));
+        drum_sdly[l] = (uint8_t)(p->moss[l] & 15u);   /* (MOSS) */
+        drum_srev[l] = (uint8_t)(p->moss[l] >> 4);
         drum_sswg[l] = (uint8_t)((p->moss[16u + l / 2u] >> (4u * (l & 1u))) & 15u);
     }
 }
