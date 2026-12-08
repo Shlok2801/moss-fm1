@@ -648,9 +648,9 @@ int main(int argc, char **argv)
             drum_lane = 4;
             encs[panel.enc[EN_K2]] = -10; frame(); check(drum_sdly[4] == d0 - 10, "SEND (MOSS): KNOB 2 the sound's delay share");
             encs[panel.enc[EN_K3]] = -99; frame(); check(drum_srev[4] == 0 && r0 == DRUM_SEND_MAX, "SEND (MOSS): KNOB 3 the reverb share, bounded");
-            encs[panel.enc[EN_K4]] = 40; frame(); check(song.g[G_DRDLY] == g0 + 40, "SEND (MOSS): KNOB 4 the kit's delay send");
+            encs[panel.enc[EN_K4]] = 6; frame(); check(drum_sswg[4] == 6 && song.g[G_DRDLY] == g0, "SEND (MOSS): KNOB 4 the sound's own swing");
             drum_sdly[7] = 3; ui.force = 1; drums.hits = 1u | 1u << 4; frame(); ppm("live-send");
-            drum_sdly[4] = d0; drum_sdly[7] = DRUM_SEND_MAX; drum_srev[4] = r0; song.g[G_DRDLY] = g0;
+            drum_sdly[4] = d0; drum_sdly[7] = DRUM_SEND_MAX; drum_srev[4] = r0; drum_sswg[4] = 0;
         }
         drum_page = 0; song.sel = 1; go_home(); ui.force = 1;
         transport_req = 1; frames(30); song.rec = 2u; frame(); ui.force = 1; frame(); ppm("live-tracks");

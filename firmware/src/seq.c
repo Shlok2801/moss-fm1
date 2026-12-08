@@ -435,9 +435,29 @@ static uint32_t grid_at(uint32_t div, uint32_t sw, uint32_t *into, uint32_t *len
  * change from one beat to the next, as on most machines) and on steps of whole beats */
 static uint32_t swings(uint32_t div) { return div < 4u; }
 static uint32_t trk_div(const track_t *t) { return (uint32_t)t->p[P_SDIV] % NDIV_STEP; }
+/* (MOSS v1) a drum sound with its own swing (drums.c drum_sswg): the drum track's grid goes straight and each sound
+ * plays its odd steps late by its own swing, or the track's (FOLLOW), inside the step (drum_step, seq_ratchets) */
+static uint32_t drum_own_swing(void)
+{
+    uint32_t l;
+    for (l = 0; l < DRUM_LANES; l++)
+        if (drum_sswg[l])
+            return 1;
+    return 0;
+}
+/* the swing of drum sound l, 0 .. 100 as P_SSWING (its own: 1 straight .. DRUM_SWG_MAX the most) */
+static int32_t drum_lane_swing(const track_t *t, uint32_t l)
+{
+    uint32_t v = drum_sswg[l & 15u];
+    return v ? (int32_t)((v - 1u) * 100u / (DRUM_SWG_MAX - 1u)) : t->p[P_SSWING] + song.g[G_SWING];
+}
+static uint16_t drum_defer;                          /* the sounds of the playing step still to come, late by */
+static uint32_t drum_defer_u[DRUM_LANES];           /* their swing (units into the step) */
 static uint32_t trk_grid(const track_t *t, uint32_t *into, uint32_t *len)
 {
     uint32_t div = trk_div(t);
+    if (t == &trk[TRK_DRUM] && drum_own_swing())
+        return grid_at(div, 0u, into, len);         /* (MOSS) straight: each sound swings itself */
     return grid_at(div, swings(div) ? swing_units(t->p[P_SSWING] + song.g[G_SWING], div_units(div)) : 0u, into, len);
 }
 static uint32_t trk_len(const track_t *t) { return t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u; }
@@ -2625,6 +2645,7 @@ static void seq_stop(void)
     fill_arm = 0;
     fill_bar_on = 0;
     song.playing = 0;
+    drum_defer = 0;                                 /* (MOSS) no swung drum sound left waiting */
     for (i = 0; i < NTRK; i++) {
         seq_release(&trk[i]);
         locks_restore(&trk[i]);                    /* the parameters back to their base */
@@ -2741,15 +2762,28 @@ static void seq_step(track_t *t, const step_t *s, uint32_t slen, uint32_t skip)
     t->seq_hold = !s->rat && ((s->flags & SF_SLIDE) != 0 || next_tie);   /* next step a TIE: keep the notes to it */
 }
 
-/* play one drum step: each lane a hit (skip: lanes already played by live recording, or rolling) */
-static void drum_step(track_t *t, const dstep_t *s, uint32_t skip)
+/* play one drum step: each lane a hit (skip: lanes already played by live recording, or rolling). (MOSS) abs: the
+ * step on the grid; with a sound's own swing (the grid straight), an odd step's sounds wait their swing */
+static void drum_hit(track_t *t, const dstep_t *s, uint32_t l)
 {
-    uint32_t l, m = dstep_mask(s) & ~skip & ~roll_lanes(t) & ~(uint32_t)drum_mute;
+    trk_note_on(t, LANE_NOTE[l], lvl_vel(dstep_lvl(s, l), 100));
+    seq_out_on(t, LANE_NOTE[l], lvl_vel(dstep_lvl(s, l), 100));
+}
+static void drum_step(track_t *t, const dstep_t *s, uint32_t skip, uint32_t abs)
+{
+    uint32_t l, m = dstep_mask(s) & ~skip & ~roll_lanes(t) & ~(uint32_t)drum_mute, div = trk_div(t);
+    uint32_t late = (abs & 1u) && swings(div) && drum_own_swing();
     seq_out_track_off(t);                           /* the last step's hits end here */
+    drum_defer = 0;
     for (l = 0; m; l++, m >>= 1)
         if (m & 1u) {
-            trk_note_on(t, LANE_NOTE[l], lvl_vel(dstep_lvl(s, l), 100));
-            seq_out_on(t, LANE_NOTE[l], lvl_vel(dstep_lvl(s, l), 100));
+            uint32_t d = late ? swing_units(drum_lane_swing(t, l), div_units(div)) : 0u;
+            if (d) {
+                drum_defer |= (uint16_t)(1u << l);
+                drum_defer_u[l] = d;
+            } else {
+                drum_hit(t, s, l);
+            }
         }
 }
 
@@ -2759,6 +2793,16 @@ static void seq_ratchets(track_t *t, uint32_t into, uint32_t slen)
     uint32_t i;
     if (t->seq_skip)
         return;                                     /* (its condition failed: no hit at all) */
+    if (is_drum(t) && drum_defer) {                 /* (MOSS) the sounds swung late: each at its time */
+        const dstep_t *s = &t->dstep[t->seq_idx % NSTEP];
+        uint32_t l;
+        for (l = 0; l < DRUM_LANES; l++)
+            if (((drum_defer >> l) & 1u) && into >= drum_defer_u[l]) {
+                drum_defer &= (uint16_t)~(1u << l);
+                if (!((drum_mute >> l) & 1u))
+                    drum_hit(t, s, l);
+            }
+    }
     if (is_drum(t)) {
         const dstep_t *s = &t->dstep[t->seq_idx % NSTEP];
         uint32_t m = dstep_mask(s) & ~roll_lanes(t) & ~(uint32_t)drum_mute;
@@ -2874,7 +2918,7 @@ static void seq_tick(track_t *t, uint32_t adv)
             uint32_t skip = t->rskip_abs == nabs ? t->rskip_lanes : 0u;
             lock_step(t, idx);                       /* its parameter locks, before the block renders */
             t->rskip_lanes = 0;
-            drum_step(t, &t->dstep[idx], skip);
+            drum_step(t, &t->dstep[idx], skip, nabs);
         } else {
             const step_t *s = &t->step[idx];
             uint32_t skip = 0, i, k;

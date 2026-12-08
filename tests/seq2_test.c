@@ -147,6 +147,67 @@ static void t_burst(void)
     check(ok1 && ok2, "DIV 1/4 -> 1/32 and 40 -> 240 BPM mid-step: one step a block, no burst");
 }
 
+/* (MOSS v1) each drum sound's own swing (drums.c drum_sswg): the hats at their own 75 % while the track is straight
+ * and the snare stays straight while the track swings; FOLLOW everywhere plays as SLOOP */
+static uint32_t moss_hits(uint32_t note, uint64_t *at, uint32_t max)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < nhits && n < max; i++)
+        if (hits[i].note == note)
+            at[n++] = hits[i].blk;
+    return n;
+}
+static void moss_run(int32_t trk_swing, uint8_t hat_own, uint8_t snare_own)
+{
+    uint32_t i, l;
+    reset(120);
+    TDRUM->p[P_SLEN] = 16;
+    TDRUM->p[P_SSWING] = (int16_t)trk_swing;
+    song.g[G_SWING] = 0;
+    for (l = 0; l < DRUM_LANES; l++)
+        drum_sswg[l] = 0;
+    drum_sswg[lane_of_note(42)] = hat_own;
+    drum_sswg[lane_of_note(38)] = snare_own;
+    for (i = 0; i < 16u; i++) {
+        dstep_set(&TDRUM->dstep[i], lane_of_note(42), LV_NORM, 0);          /* hats on every step */
+        if (i % 4u == 0u) dstep_set(&TDRUM->dstep[i], lane_of_note(36), LV_NORM, 0);   /* kick on the beats */
+        if (i == 3u || i == 11u) dstep_set(&TDRUM->dstep[i], lane_of_note(38), LV_NORM, 0);   /* snare on odd steps */
+    }
+    transport_req = 1;
+    for (i = 0; i < 2u * FS / CTL; i++)              /* one bar at 120 BPM: 2 s */
+        run_block();
+    transport_req = 2;
+    run_block();
+}
+static void t_moss_lane_swing(void)
+{
+    static uint64_t h0[32], k0[32], s0[32], h1[32], k1[32], s1[32], h2[32];
+    uint32_t i, nh0, nk0, ns0, nh1, nk1, ns1, nh2, ok = 1;
+    double u = (double)FS / CTL / 8.0;               /* a 1/16 step at 120 BPM, in blocks */
+    moss_run(0, 0, 0);                               /* straight, FOLLOW: the reference */
+    nh0 = moss_hits(42, h0, 32), nk0 = moss_hits(36, k0, 32), ns0 = moss_hits(38, s0, 32);
+    moss_run(0, DRUM_SWG_MAX, 1);                    /* the track straight, the hats their own 75 %, the snare straight */
+    nh1 = moss_hits(42, h1, 32), nk1 = moss_hits(36, k1, 32), ns1 = moss_hits(38, s1, 32);
+    ok &= nh0 >= 16u && nh1 >= 16u && nk0 >= 4u && nk1 == nk0 && ns0 >= 2u && ns1 == ns0;
+    for (i = 0; ok && i < 4u; i++) ok &= k1[i] == k0[i];                 /* the kick where it was */
+    for (i = 0; ok && i < 2u; i++) ok &= s1[i] == s0[i];                 /* the snare where it was */
+    for (i = 0; ok && i < 16u; i++) {
+        double d = (double)h1[i] - (double)h0[i];
+        ok &= (i & 1u) ? d > u * 0.5 - 1.5 && d < u * 0.5 + 1.5 : d == 0.0;   /* odd hats half a step late */
+    }
+    check(ok, "(MOSS) a drum sound's own swing: hats 75 % on a straight track, kick and snare untouched");
+    moss_run(100, 0, 1);                             /* the track swung 75 %: the hats FOLLOW it, the snare straight */
+    nh2 = moss_hits(42, h2, 32), ns1 = moss_hits(38, s1, 32);
+    ok = nh2 >= 16u && ns1 == ns0;
+    for (i = 0; ok && i < 2u; i++) ok &= s1[i] == s0[i];                 /* the snare stays on the grid */
+    for (i = 0; ok && i < 16u; i++) {
+        double d = (double)h2[i] - (double)h1[i];
+        ok &= d > -1.5 && d < 1.5;                   /* FOLLOW at 75 % = own 75 % */
+    }
+    check(ok, "(MOSS) FOLLOW takes the track's swing; a sound set straight stays straight on a swung track");
+    for (i = 0; i < DRUM_LANES; i++)
+        drum_sswg[i] = 0;
+}
 static void t_swing_odd(void)
 {
     uint32_t i, ok = 1, starts0 = 0, startsd = 0;
@@ -2157,6 +2218,7 @@ int main(void)
     t_drift();
     t_burst();
     t_swing_odd();
+    t_moss_lane_swing();
     t_len_phase();
     t_ratchet();
     t_roll();

@@ -475,7 +475,7 @@ UI_SMALL static void drum_screen_draw(void)
         const char *val[4] = {v[0], v[1], v[2], v[3]};
         static const char *const LG[4] = {"sound", "step", "hit", "level"}, *const LK[4] = {"kit", "level", "reverb", "pan"},
                                  *const LS[4] = {"sound", "tune", "decay", "level"},
-                                 *const LD[4] = {"sound", "delay", "reverb", "kit dly"};   /* (MOSS) */
+                                 *const LD[4] = {"sound", "delay", "reverb", "swing"};   /* (MOSS) */
         int32_t ratio[4];
         if (!drum_page) {
             const dstep_t *s = &TDRUM->dstep[drum_cursor];
@@ -490,15 +490,24 @@ UI_SMALL static void drum_screen_draw(void)
                                                                      * hard right (2.5: it followed the stored order) */
             te_dials(184, LG, val, ratio, 1u, &footer);
         } else if (drum_page == 3u) {                  /* SEND (MOSS): the sound, its share of the delay and the reverb,
-                                                        * the kit's delay send */
+                                                        * its own swing (FOLLOW: the track's SWG) */
+            uint32_t sw = drum_sswg[drum_lane];
             str_cpy(v[0], LANE_SHORT[drum_lane], 8);
             fmt_int(v[1], (int32_t)drum_sdly[drum_lane] * 100 / DRUM_SEND_MAX);
             fmt_int(v[2], (int32_t)drum_srev[drum_lane] * 100 / DRUM_SEND_MAX);
-            fmt_int(v[3], song.g[G_DRDLY] * 100 / 127);
+            if (sw) {
+                uint32_t n;
+                fmt_int(v[3], 50 + (int32_t)((sw - 1u) * 25u / (DRUM_SWG_MAX - 1u)));   /* 50 % straight .. 75 % */
+                for (n = 0; v[3][n]; n++)
+                    ;
+                v[3][n] = '%', v[3][n + 1u] = 0;
+            } else {
+                str_cpy(v[3], "follow", 12);
+            }
             ratio[0] = (int32_t)drum_lane * 1000 / (DRUM_LANES - 1);
             ratio[1] = (int32_t)drum_sdly[drum_lane] * 1000 / DRUM_SEND_MAX;
             ratio[2] = (int32_t)drum_srev[drum_lane] * 1000 / DRUM_SEND_MAX;
-            ratio[3] = song.g[G_DRDLY] * 1000 / 127;
+            ratio[3] = sw ? (int32_t)sw * 1000 / DRUM_SWG_MAX : -1;
             te_dials(184, LD, val, ratio, 4u, &footer);
         } else if (drum_page == 2u) {                  /* SOUND (2.7): the sound, its TUNE and DECAY, the drums' level */
             str_cpy(v[0], LANE_SHORT[drum_lane], 8);
@@ -747,7 +756,7 @@ UI_SMALL static void drum_screen_input(uint32_t pressed, uint32_t home, uint32_t
             }
             if (k == 1) drum_sdly[drum_lane] = (uint8_t)clamp(drum_sdly[drum_lane] + s, 0, DRUM_SEND_MAX);
             if (k == 2) drum_srev[drum_lane] = (uint8_t)clamp(drum_srev[drum_lane] + s, 0, DRUM_SEND_MAX);
-            if (k == 3) song.g[G_DRDLY] = (int16_t)clamp(song.g[G_DRDLY] + s, 0, 127);
+            if (k == 3) drum_sswg[drum_lane] = (uint8_t)clamp(drum_sswg[drum_lane] + s, 0, DRUM_SWG_MAX);   /* 0 FOLLOW */
         } else if (drum_page == 2u) {                  /* SOUND (2.7) */
             if (k == 0) {
                 uint8_t l = (uint8_t)clamp(drum_lane + s, 0, DRUM_LANES - 1);
