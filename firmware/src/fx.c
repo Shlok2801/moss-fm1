@@ -1183,7 +1183,7 @@ static void mix_block(int32_t *out, uint32_t n)
         acc[0].l[i] = acc[0].r[i] = acc[0].sc[i] = acc[0].sd[i] = acc[0].sr[i] = 0;
     {   /* REV / ECHO THROW (2.6): the sends glide to full and back over ~12 ms (17 blocks); set before the hand-off:
          * the units on both cores read them (send_thr) */
-        uint32_t q = thr_req | thr_ed;                  /* (2.7: the editor's LIVE page too) */
+        uint32_t q = thr_req | thr_ed | thr_perf;       /* (2.7: the editor's LIVE page too; MOSS: PERFORM) */
         thr_rev = (q & 1u) ? (thr_rev + 1928 > 32767 ? 32767 : thr_rev + 1928) : (thr_rev > 1928 ? thr_rev - 1928 : 0);
         thr_dly = (q & 2u) ? (thr_dly + 1928 > 32767 ? 32767 : thr_dly + 1928) : (thr_dly > 1928 ? thr_dly - 1928 : 0);
     }

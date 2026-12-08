@@ -1048,7 +1048,11 @@ UI_SMALL static void ui_timers(void)
 
 static void vis_draw(void);                     /* ui_vis.c */
 static int vis_shown(void);
-static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
+static uint8_t vis_on, vis_shown_last, vis_name_t;
+static uint8_t perf_on, perf_shown_last, perf_brk, perf_dt;   /* (MOSS) PERFORM (ui_layers.c): on, drawn last frame,
+                                                               * BREAK on, the drum target (0 the kit, 1..16 a sound) */
+static int perf_shown(void);
+static void perf_draw(void);   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
 UI_SMALL static void ui_draw(void)
 {
     ui.frame++;
@@ -1113,6 +1117,17 @@ UI_SMALL static void ui_draw(void)
         ui_timers();
         ui.force = 0;
         return;
+    }
+    if (perf_shown()) {                                 /* (MOSS) PERFORM over the TRACKS screen */
+        perf_draw();
+        ui_timers();
+        ui.force = 0;
+        return;
+    }
+    if (perf_shown_last) {                              /* back from it */
+        perf_shown_last = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.force = 1;
     }
     if (vis_shown()) {                                  /* the visualiser over the TRACKS screen */
         vis_draw();

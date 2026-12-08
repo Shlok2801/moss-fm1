@@ -385,6 +385,7 @@ static inline int32_t expr_gain(int32_t lvl, uint32_t k)
     uint32_t e = 127u - ex_off[k % NTRK];
     return e >= 127u ? lvl : (int32_t)(((uint32_t)lvl * ((e * e * 16384u + 8064u) / 16129u)) >> 14);
 }
+static volatile uint8_t thr_perf;        /* (MOSS) the PERFORM screen's THROWs (keys 11, 12 held), with thr_req's */
 static volatile uint8_t thr_ed;          /* (2.7) the editor's LIVE page: its own THROWs (editor_live.c), with thr_req's */
 /* (2.7) the editor's LIVE page: the master level from there (0: the MASTER knob; 1..127: its level + 1). The knob takes
  * it back when it is turned (main.c); ed_master_k: the knob's reading when the page set it (0xFFFF: not read yet) */

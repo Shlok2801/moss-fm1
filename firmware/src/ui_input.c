@@ -147,6 +147,24 @@ UI_SMALL static uint32_t keys_lit(void)
     default:                                       /* playing, ARP roll, SAVE song, every page and the menu */
         break;
     }
+    if (kb_perf) {                                 /* (MOSS) PERFORM: tracks heard, solos, fill, break, held keys, the beat */
+        for (i = 0; i < 4u; i++) {
+            if (!trk_silent(&trk[i]))
+                m |= 1u << key_of_white(i);
+            if ((song.solo >> i) & 1u)
+                m |= 1u << key_of_white(4u + i);
+        }
+        if (fill_now)
+            m |= 1u << key_of_white(8);
+        if (perf_brk)
+            m |= 1u << key_of_white(9);
+        for (i = 10; i < 15u; i++)
+            if ((perf_down >> i) & 1u)
+                m |= 1u << key_of_white(i);
+        if (play_led())
+            m |= 1u << key_of_white(15);
+        return m;
+    }
     if (kb_grid) {                                 /* the DRUMS grid page: the sound's steps of this page */
         uint32_t len = trk_len(TDRUM), b0 = drum_cursor / 16u * 16u;
         for (i = 0; i < 16u; i++) {
@@ -903,7 +921,9 @@ UI_SMALL static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_
         while (lk_r != lk_w) {                            /* a key let go after its layer: its release only */
             uint32_t e = lk_q[lk_r % LKQ];
             lk_r++;
-            if ((e >> 8) == KB_GRID) {                    /* the DRUMS grid page: a step key */
+            if ((e >> 8) == KB_PERF) {                    /* (MOSS) the PERFORM screen: an action, down and up */
+                perf_key(e & 31u, (e >> 7) & 1u);
+            } else if ((e >> 8) == KB_GRID) {             /* the DRUMS grid page: a step key */
                 if (((e >> 7) & 1u) && grid_keys_on())
                     grid_key(e & 31u);
             } else if (!((e >> 7) & 1u)) {
@@ -1130,6 +1150,9 @@ UI_SMALL static void ui_input(void)
         }
     }
     kb_grid = (uint8_t)grid_keys_on();                  /* (seq.c: the keys are the grid's steps) */
+    if (perf_on && (ui.home || cur_page()->scope != SC_TRK))
+        perf_on = 0;                                    /* (MOSS: left for another page) */
+    kb_perf = (uint8_t)perf_shown();                    /* (seq.c: the keys are PERFORM's actions) */
     if (ui.menu) {                                      /* HOME / REC taps do nothing here */
         punch.hold = 0;
         thr_req = 0;
@@ -1188,6 +1211,20 @@ UI_SMALL static void ui_input(void)
             panel_enc(EN_K1 + k);
         enc_hold |= 15u << EN_K1;
     }
+    if (perf_shown()) {                                 /* (MOSS) PERFORM: HOME on to the visualiser */
+        if (home == BT_TAP) {
+            perf_on = 0;
+            vis_open();
+            return;
+        }
+        if (!(pressed & ~((1u << panel.btn[B_PLAY]) | (1u << panel.btn[B_OCTUP]) | (1u << panel.btn[B_OCTDN]) |
+                           (1u << panel.btn[B_HOME])))) {
+            perf_input(pressed);
+            return;
+        }
+        perf_on = 0;                                    /* a page button: PERFORM closes, the page opens */
+        ui.force = 1;
+    }
 #if FELUCCA_ARRANGER
     if (on_song_page()) {
         song_screen_input(pressed, home);
@@ -1200,7 +1237,7 @@ UI_SMALL static void ui_input(void)
 #endif
     if (home == BT_TAP) {                               /* HOME acts on release: a hold opens the menu */
         if (!ui.home && cur_page()->scope == SC_TRK && !vis_on)
-            vis_open();                                 /* HOME on HOME: the visualiser (ui_vis.c) */
+            perf_open();                                /* (MOSS) HOME on HOME: PERFORM (then the visualiser) */
         else {
             vis_on = 0;                                 /* (HOME again: back to the TRACKS screen) */
             go_home();

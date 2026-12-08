@@ -1108,3 +1108,228 @@ UI_SMALL static void hold_screen_draw(void)
     te_text_c(120, 30, "keep holding", TE_G3);
     cv_blit(0, 160);
 }
+
+/* ------------------------------------------------------------ PERFORM (MOSS v1) --- */
+/* One screen for playing live, each control one fixed job. HOME on the TRACKS screen opens it (HOME again: the
+ * visualiser, then TRACKS). ALGORITHM picks the target track; on the drum track OCT+ steps the target through the
+ * kit and its 16 sounds. While playing, mutes, solos and BREAK land on the next bar (OCT- held: at once).
+ *   PRESETS  the master DJ filter (left low-pass, right high-pass)
+ *   KNOB 1   BASS: track 1's filter (low-pass side) and decay together, darker = shorter
+ *   KNOB 2   the target's FILTER          KNOB 3  its DELAY send      KNOB 4  its SWING
+ *   keys 1..4 mute tracks, 5..8 solo, 9 fill (held), 10 BREAK (drums and bass out / back), 11 delay throw,
+ *   12 reverb throw, 13 KILL LOW, 14 FREEZE, 15 LOOP 8 (held), 16 tap tempo */
+/* perf_on, perf_shown_last, perf_brk, perf_dt (the drum target, 0 the kit, 1..16 a sound): ui_draw.c */
+static int8_t perf_fx = -1;                             /* the punch-in a PERFORM key holds */
+static uint16_t perf_down;                              /* the white keys held */
+static int perf_shown(void) { return perf_on && !ui.home && !ui.menu && cur_page()->scope == SC_TRK; }
+UI_SMALL static void perf_open(void)
+{
+    perf_on = 1;
+    ui.force = 1;
+}
+/* a mute bit of track i (with what waits for the bar) */
+UI_SMALL static int perf_muted(uint32_t i) { return (trk[i].p[P_MUTE] != 0) ^ ((q_mute >> i) & 1u); }
+UI_SMALL static void perf_mute_set(uint32_t i, int want)
+{
+    if (perf_muted(i) == (want != 0))
+        return;
+    if (q_now())
+        trk[i].p[P_MUTE] = (int16_t)!trk[i].p[P_MUTE];
+    else {
+        fm1_irq_off();
+        q_mute ^= (uint8_t)(1u << i);
+        fm1_irq_on();
+    }
+}
+UI_SMALL static void perf_punch(int32_t fx, uint32_t down)
+{
+    if (down) {
+        punch.req = (int8_t)fx;
+        punch.keybit = 0;                               /* (no key holds it: its release below ends it) */
+        perf_fx = (int8_t)fx;
+    } else if (perf_fx == fx) {
+        perf_fx = -1;
+        if (!punch.keybit)
+            punch.req = -1;
+    }
+}
+UI_SMALL static void perf_key(uint32_t k, uint32_t down)
+{
+    int32_t w = punch_key(k);
+    if (w < 0 || w > 15)
+        return;
+    if (down)
+        perf_down |= (uint16_t)(1u << w);
+    else
+        perf_down &= (uint16_t)~(1u << w);
+    ui.force = 1;
+    if (w < 4) {
+        if (down)
+            perf_mute_set((uint32_t)w, !perf_muted((uint32_t)w));
+    } else if (w < 8) {
+        if (down) {
+            if (q_now())
+                song.solo ^= (uint8_t)(1u << (w - 4));
+            else {
+                fm1_irq_off();
+                q_solo ^= (uint8_t)(1u << (w - 4));
+                fm1_irq_on();
+            }
+        }
+    } else if (w == 8) {
+        fill_held = (uint8_t)down;                      /* a fill while held */
+    } else if (w == 9) {
+        if (down) {                                     /* BREAK: the drums and the bass out, then back */
+            perf_brk = (uint8_t)!perf_brk;
+            perf_mute_set(0, perf_brk);
+            perf_mute_set(TRK_DRUM, perf_brk);
+        }
+    } else if (w == 10 || w == 11) {                    /* THROWs: the delay (2) or the reverb (1) send to full */
+        uint8_t bit = w == 10 ? 2u : 1u;
+        thr_perf = (uint8_t)(down ? thr_perf | bit : thr_perf & ~bit);
+    } else if (w == 12) {
+        perf_punch(PX_KLOW, down);
+    } else if (w == 13) {
+        perf_punch(PX_FREEZE, down);
+    } else if (w == 14) {
+        perf_punch(PX_LOOP8, down);
+    } else if (down) {
+        tap_tempo();
+    }
+}
+/* what the target is: a synth track, the drum kit, or one drum sound (lane + 1) */
+UI_SMALL static uint32_t perf_lane(void) { return song.sel == TRK_DRUM ? perf_dt : 0u; }
+UI_SMALL static void perf_input(uint32_t pressed)
+{
+    uint32_t k, b;
+    int32_t s;
+    track_t *t = TSEL;
+    for (k = 0; k < NB; k++) if ((pressed >> panel.btn[k]) & 1u) {
+        b = k;
+        if (b == B_PLAY) {
+            if (ft_owns_press()) ;
+            else if (!song.playing && arrangement_enabled && !arr_valid(&arrangement, arrangement_ready())) ui_message("EMPTY SECTION: REC");
+            else transport_req = song.playing ? 2 : 1;
+        } else if (b == B_OCTUP && song.sel == TRK_DRUM) {
+            perf_dt = (uint8_t)((perf_dt + 1u) % (DRUM_LANES + 1u));   /* the kit, then each sound */
+            ui.force = 1;
+        }
+    }
+    if ((s = panel_enc(EN_SELECT)) != 0) {
+        song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + accel(EN_SELECT, s, 200), GP[G_BPM].min, GP[G_BPM].max);
+        ui.bpm_t = 40;
+    }
+    if ((s = panel_enc(EN_ALGO)) != 0) {
+        track_select((uint32_t)clamp((int32_t)song.sel + s, 0, NTRK - 1));
+        ui.force = 1;
+    }
+    if ((s = panel_enc(EN_PRESET)) != 0)
+        song.g[G_FILT] = (int16_t)clamp(song.g[G_FILT] + accel(EN_PRESET, s, 127), -64, 63);
+    t = TSEL;
+    for (k = 0; k < 4u; k++) {
+        uint32_t ln = perf_lane();
+        if ((s = panel_enc(EN_K1 + k)) == 0)
+            continue;
+        ui.hot_col = (uint8_t)k;
+        ui.hot_t = 40;
+        if (k == 0u) {                                  /* BASS: track 1, filter and decay together */
+            track_t *bt = &trk[0];
+            bt->p[P_TFLT] = (int16_t)clamp(bt->p[P_TFLT] + s, -64, 0);
+            bt->p[P_DEC] = (int16_t)clamp(bt->p[P_DEC] + s, 0, 127);
+        } else if (k == 1u) {
+            t->p[P_TFLT] = (int16_t)clamp(t->p[P_TFLT] + accel(EN_K2, s, 127), -64, 63);
+        } else if (k == 2u) {
+            if (!is_drum(t))
+                t->p[P_DLY] = (int16_t)clamp(t->p[P_DLY] + accel(EN_K3, s, 127), 0, 127);
+            else if (!ln)
+                song.g[G_DRDLY] = (int16_t)clamp(song.g[G_DRDLY] + accel(EN_K3, s, 127), 0, 127);
+            else
+                drum_sdly[ln - 1u] = (uint8_t)clamp(drum_sdly[ln - 1u] + s, 0, DRUM_SEND_MAX);
+        } else {
+            if (is_drum(t) && ln)
+                drum_sswg[ln - 1u] = (uint8_t)clamp(drum_sswg[ln - 1u] + s, 0, DRUM_SWG_MAX);
+            else
+                t->p[P_SSWING] = (int16_t)clamp(t->p[P_SSWING] + s, 0, 100);
+        }
+    }
+}
+static void perf_draw(void)
+{
+    static uint32_t head, tiles, foot;
+    static tile_t tl[16];
+    static char v[4][10], sub[24];
+    static const char *const LAB[4] = {"bass", "filter", "delay", "swing"};
+    static const char *const ACT[16] = {"mute 1", "mute 2", "mute 3", "mute 4", "solo 1", "solo 2", "solo 3", "solo 4",
+                                        "fill", "break", "echo", "verb", "kill lo", "freeze", "loop", "tap"};
+    const char *val[4] = {v[0], v[1], v[2], v[3]};
+    int32_t ratio[4];
+    uint32_t i, sel = song.sel, ln = perf_lane();
+    track_t *t = TSEL;
+    if (!perf_shown_last) {
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        perf_shown_last = 1;
+        ui.force = 1;
+    }
+    memset(tl, 0, sizeof tl);
+    for (i = 0; i < 16u; i++) {
+        str_cpy(tl[i].lab, ACT[i], 8);
+        tl[i].bg = (perf_down >> i) & 1u ? C_WHITE : TE_G1;
+        tl[i].fg = (perf_down >> i) & 1u ? C_BLACK : TE_G4;
+    }
+    for (i = 0; i < 4u; i++) {                          /* mutes: a track heard wears its colour; waiting: a white top */
+        int m = trk[i].p[P_MUTE] != 0, so = (song.solo >> i) & 1u;
+        tl[i].bg = m ? TE_G2 : TE_COL[i];
+        tl[i].fg = m ? TE_G3 : C_BLACK;
+        if ((q_mute >> i) & 1u) tl[i].top = C_WHITE;
+        tl[4 + i].bg = so ? C_WHITE : TE_G1;
+        tl[4 + i].fg = so ? C_BLACK : TE_G3;
+        tl[4 + i].top = (q_solo >> i) & 1u ? C_WHITE : TE_DIM[i];
+    }
+    if (fill_now) tl[8].bg = C_WHITE, tl[8].fg = C_BLACK;
+    if (perf_brk) tl[9].bg = TE_COL[TRK_DRUM], tl[9].fg = C_BLACK;
+    fmt_int(tl[15].lab, song.g[G_BPM]);
+    if (song.playing && clk_pos < BEAT_U / 4u) tl[15].bg = C_WHITE, tl[15].fg = C_BLACK;
+    if (!is_drum(t)) {
+        str_cpy(sub, "track 1", sizeof sub);
+        sub[6] = (char)('1' + sel);
+    } else if (!ln) {
+        str_cpy(sub, "drums: kit  oct+", sizeof sub);
+    } else {
+        str_cpy(sub, "drums: ", sizeof sub);
+        str_cpy(sub + 7, LANE_SHORT[ln - 1u], 8);
+    }
+    {   /* the four knobs: bass, the target's filter, delay, swing */
+        const track_t *bt = &trk[0];
+        fmt_int(v[0], (bt->p[P_TFLT] + 64) * 100 / 64);
+        ratio[0] = (bt->p[P_TFLT] + 64) * 1000 / 64;
+        fmt_int(v[1], t->p[P_TFLT]);
+        ratio[1] = (t->p[P_TFLT] + 64) * 1000 / 127;
+        if (!is_drum(t)) {
+            fmt_int(v[2], t->p[P_DLY] * 100 / 127);
+            ratio[2] = t->p[P_DLY] * 1000 / 127;
+        } else if (!ln) {
+            fmt_int(v[2], song.g[G_DRDLY] * 100 / 127);
+            ratio[2] = song.g[G_DRDLY] * 1000 / 127;
+        } else {
+            fmt_int(v[2], (int32_t)drum_sdly[ln - 1u] * 100 / DRUM_SEND_MAX);
+            ratio[2] = (int32_t)drum_sdly[ln - 1u] * 1000 / DRUM_SEND_MAX;
+        }
+        if (is_drum(t) && ln) {
+            uint32_t sw = drum_sswg[ln - 1u];
+            if (sw) fmt_int(v[3], 50 + (int32_t)((sw - 1u) * 25u / (DRUM_SWG_MAX - 1u)));
+            else str_cpy(v[3], "follow", 10);
+            ratio[3] = sw ? (int32_t)sw * 1000 / DRUM_SWG_MAX : -1;
+        } else {
+            fmt_int(v[3], 50 + t->p[P_SSWING] / 4);
+            ratio[3] = t->p[P_SSWING] * 10;
+        }
+    }
+    layer_title("perform", sub, TE_COL[TRK_DRUM], &head);
+    tiles_draw(tl, &tiles);
+    {
+        uint8_t m = ui.msg_t;
+        ui.msg_t = 0;
+        te_dials(184, LAB, val, ratio, 0x9E3779B1u, &foot);
+        ui.msg_t = m;
+    }
+}

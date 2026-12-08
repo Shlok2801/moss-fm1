@@ -1468,8 +1468,53 @@ int main(int argc, char **argv)
         go_home(); frames(20);                      /* (the knobs quiet after the layers above) */
         transport_req = 1; frames(30);
         check(!vis_shown(), "visualiser: closed on the TRACKS screen");
+        {   /* (MOSS v1) PERFORM: HOME on TRACKS opens it; its keys act (mutes on the bar, BREAK, throws held), its knobs
+             * edit bass / filter / delay / swing of the target; HOME again: the visualiser */
+            int16_t f0 = song.g[G_FILT], tf0 = trk[0].p[P_TFLT], dc0 = trk[0].p[P_DEC];
+            uint32_t ff;
+            tap(B_HOME); frames(2);
+            check(perf_shown() && kb_perf && !vis_shown(), "PERFORM (MOSS): HOME on TRACKS opens it");
+            ui.force = 1; frame(); ppm("live-perform");
+            key(key_of_white(0));
+            check(!trk[0].p[P_MUTE] && (q_mute & 1u), "PERFORM (MOSS): key 1 mutes track 1 on the next bar");
+            for (ff = 0; ff < 400u && q_mute; ff++) frame();
+            check(trk[0].p[P_MUTE] != 0, "PERFORM (MOSS): ... and the bar came: muted");
+            key(key_of_white(0));
+            for (ff = 0; ff < 400u && q_mute; ff++) frame();
+            key(key_of_white(9));
+            check(perf_brk && (q_mute & 9u) == 9u, "PERFORM (MOSS): BREAK: the bass and the drums out on the next bar");
+            for (ff = 0; ff < 400u && q_mute; ff++) frame();
+            check(trk[0].p[P_MUTE] && trk[TRK_DRUM].p[P_MUTE], "PERFORM (MOSS): ... out");
+            ui.force = 1; frame(); ppm("live-perform-break");
+            key(key_of_white(9));
+            for (ff = 0; ff < 400u && q_mute; ff++) frame();
+            check(!perf_brk && !trk[0].p[P_MUTE] && !trk[TRK_DRUM].p[P_MUTE], "PERFORM (MOSS): BREAK again: back");
+            fm1_in.notes |= 1u << key_of_white(10); frame();
+            check(thr_perf == 2u, "PERFORM (MOSS): key 11 held: the delay throw");
+            fm1_in.notes &= ~(1u << key_of_white(10)); frame();
+            check(thr_perf == 0u, "PERFORM (MOSS): ... let go: off");
+            fm1_in.notes |= 1u << key_of_white(12); frame();
+            check(punch.req == PX_KLOW, "PERFORM (MOSS): key 13 held: KILL LOW");
+            fm1_in.notes &= ~(1u << key_of_white(12)); frame();
+            check(punch.req < 0, "PERFORM (MOSS): ... let go: the mix back");
+            encs[panel.enc[EN_PRESET]] = -10; frame();
+            check(song.g[G_FILT] < f0, "PERFORM (MOSS): PRESETS: the master DJ filter");
+            encs[panel.enc[EN_K1]] = -6; frame();
+            check(trk[0].p[P_TFLT] == (tf0 - 6 < -64 ? -64 : tf0 - 6 > 0 ? 0 : tf0 - 6) && trk[0].p[P_DEC] == dc0 - 6,
+                  "PERFORM (MOSS): KNOB 1 BASS: track 1's filter and decay together");
+            encs[panel.enc[EN_ALGO]] = 9; frame();
+            tap(B_OCTUP); frames(2);
+            check(song.sel == TRK_DRUM && perf_dt == 1u && perf_shown(), "PERFORM (MOSS): the drum track, OCT+: the first sound the target");
+            encs[panel.enc[EN_K3]] = -5; frame();
+            encs[panel.enc[EN_K4]] = 3; frame();
+            check(drum_sdly[0] == DRUM_SEND_MAX - 5 && drum_sswg[0] == 3, "PERFORM (MOSS): KNOB 3 / 4: that sound's delay and swing");
+            ui.force = 1; frame(); ppm("live-perform-drums");
+            drum_sdly[0] = DRUM_SEND_MAX; drum_sswg[0] = 0; perf_dt = 0;
+            song.g[G_FILT] = f0; trk[0].p[P_TFLT] = tf0; trk[0].p[P_DEC] = dc0;
+            encs[panel.enc[EN_ALGO]] = -9; frame();
+        }
         tap(B_HOME); frames(2);
-        check(vis_shown() && vis_on, "visualiser: HOME on HOME opens it");
+        check(vis_shown() && vis_on && !perf_shown(), "visualiser: HOME on PERFORM opens it (MOSS: TRACKS -> PERFORM -> visualiser)");
         vis_style = 0; ui.force = 1;
         for (st = 0; st < 12u; st++) {
             char nm[80];

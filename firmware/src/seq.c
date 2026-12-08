@@ -165,6 +165,10 @@ static uint32_t layer_now(void)
  * events of lk_q, ui_studio.c grid_key) and play nothing */
 #define KB_GRID LY_COUNT
 static volatile uint8_t kb_grid;
+/* (MOSS v1) the PERFORM screen shown (the UI sets it every frame): with no layer, the keys are its actions (KB_PERF
+ * events of lk_q, ui_layers.c perf_key), down and up */
+#define KB_PERF (LY_COUNT + 1u)
+static volatile uint8_t kb_perf;
 /* the keys of the layers the UI handles (steps, key, mix): key k down / up, in order */
 #define LKQ 16u
 static volatile uint16_t lk_q[LKQ];
@@ -2296,6 +2300,12 @@ static void key_down(uint32_t k)
         return;
     default:
         break;
+    }
+    if (layer == LY_PLAY && kb_perf) {              /* (MOSS) the PERFORM screen: an action key */
+        kb_kind[k] = KS_UI;
+        kb_nt[k][0] = (uint8_t)KB_PERF;
+        lk_push(KB_PERF, k, 1);
+        return;
     }
     if (is_drum(t) && layer == LY_PLAY && kb_grid) {   /* the DRUMS grid page: a step key */
         kb_kind[k] = KS_UI;
