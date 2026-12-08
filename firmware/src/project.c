@@ -1159,6 +1159,11 @@ UI_SMALL static void section_store(uint32_t s)
     fm1_irq_off();                                      /* (the audio ISR may be applying a section) */
     proj_capture(&proj_slot[s]);
     live_sec = (int8_t)s;
+    {
+        uint32_t k;
+        for (k = 0; k < NTRK; k++)
+            pat_cur[k] = (int8_t)s;                     /* (MOSS v2) the loop is section s now, every track */
+    }
     fm1_irq_on();
     sec_dirty |= (uint8_t)(1u << s);
 }
@@ -1167,6 +1172,11 @@ UI_SMALL static void section_load(uint32_t s)                    /* stopped: the
     s &= 3u;
     project_apply(&proj_slot[s]);
     live_sec = (int8_t)s;
+    {
+        uint32_t k;
+        for (k = 0; k < NTRK; k++)
+            pat_cur[k] = (int8_t)s;                     /* (MOSS v2) */
+    }
 }
 UI_SMALL static void sections_write(void)                        /* the dirty sections and song into flash */
 {

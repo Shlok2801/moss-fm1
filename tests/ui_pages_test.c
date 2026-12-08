@@ -63,6 +63,7 @@ static void arrangement_save(void) {}
 static uint32_t arrangement_ready(void) { return 3; }
 static void arrangement_apply(uint32_t s) { (void)s; }
 static uint32_t section_bars(uint32_t s) { return s == 1u ? 2u : 1u; }   /* (B: two bars) */
+static void track_pattern_apply(uint32_t k, uint32_t s) { if (k < NTRK) pat_cur[k] = (int8_t)(s & 3u); }   /* (MOSS v2) */
 static void song_backup(void) {}
 static void song_restore(void) {}
 static uint32_t sec_stores, sec_loads;
@@ -583,7 +584,13 @@ int main(int argc, char **argv)
     key(key_of_white(6)); check(sec_stores == 2 && live_sec == 2, "an empty C: stored at once");
     key(key_of_white(1)); check(sec_loads == 1 && live_sec == 1, "stopped: B loaded as the loop");
     key(key_of_white(3)); check(sec_loads == 1, "an empty D: not played");
+    key(key_of_white(9)); check(pat_cur[song.sel % NTRK] == 1 && !pat_req[song.sel % NTRK],
+                                "(MOSS v2) SAVE + key 10, stopped: the selected track's pattern B at once");
+    ui.force = 1; frame(); ppm("layer-song-patterns");
+    pat_cur[song.sel % NTRK] = -1;
     song.playing = 1; clk_beat = 1; clk_pos = 0;
+    key(key_of_white(8)); check(pat_req[song.sel % NTRK] == 1u, "(MOSS v2) SAVE + key 9, playing: pattern A on the next bar");
+    pat_req[song.sel % NTRK] = 0;
     key(key_of_white(0)); check(live_req == 0, "playing: A asked for the next bar");
     release(B_SAVE); frames(2);
     check(chain_n == 0u && chain_taps == 0u && live_req == 0, "one tap, SAVE let go: no chain (as before)");
@@ -1489,6 +1496,22 @@ int main(int argc, char **argv)
             key(key_of_white(9));
             for (ff = 0; ff < 400u && q_mute; ff++) frame();
             check(!perf_brk && !trk[0].p[P_MUTE] && !trk[TRK_DRUM].p[P_MUTE], "PERFORM (MOSS): BREAK again: back");
+            {   /* (MOSS v2) the black keys: the target's pattern A..D, the whole section A..D */
+                uint32_t sl = song.sel % NTRK;
+                key(PUNCH_BLACK[1]);
+                check(pat_req[sl] == 2u, "PERFORM (MOSS v2): black key 2: the target's pattern B, on the next bar");
+                ui.force = 1; frame(); ppm("live-perform-pattern");
+                key(PUNCH_BLACK[1]);
+                check(pat_req[sl] == 0u, "PERFORM (MOSS v2): ... again before the bar: cancelled");
+                key(PUNCH_BLACK[2]);
+                check(pat_req[sl] == 0u, "PERFORM (MOSS v2): an empty section's pattern: refused");
+                key(PUNCH_BLACK[1]);
+                for (ff = 0; ff < 400u && pat_req[sl]; ff++) frame();
+                check(pat_cur[sl] == 1, "PERFORM (MOSS v2): ... the bar came: the track plays pattern B");
+                key(PUNCH_BLACK[5]);
+                check(live_req == 1, "PERFORM (MOSS v2): black key 6: the whole section B on the next bar");
+                live_req = -1; pat_cur[sl] = -1;
+            }
             fm1_in.notes |= 1u << key_of_white(10); frame();
             check(thr_perf == 2u, "PERFORM (MOSS): key 11 held: the delay throw");
             fm1_in.notes &= ~(1u << key_of_white(10)); frame();

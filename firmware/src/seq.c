@@ -2520,6 +2520,11 @@ static volatile uint8_t chain_sec[CHAIN_MAX];
 static volatile uint8_t chain_n, chain_i;          /* entries; the one playing (or asked for) */
 static volatile uint8_t chain_bars;                /* the bars it plays */
 static uint32_t section_bars(uint32_t s);         /* project.c (arranger_scene.c) */
+/* (MOSS v2) PATTERNS PER TRACK: track k asks for its pattern from section pat_req[k] - 1 (0: nothing), on the
+ * next bar; a whole section asked for (live_req) drops them */
+static volatile uint8_t pat_req[NTRK];
+static int8_t pat_cur[NTRK] = {-1, -1, -1, -1};    /* the section each track's pattern came from (-1: its own) */
+static void track_pattern_apply(uint32_t k, uint32_t s);   /* project.c (arranger_scene.c) */
 static volatile uint8_t srec;                      /* SONG REC: 0 off, 1 armed (from the next bar), 2 recording */
 static arr_entry_t srec_e[ARR_STEPS];
 static volatile uint8_t srec_n;                    /* entries so far (the last one still growing) */
@@ -2586,6 +2591,7 @@ static void live_block(void)                       /* once a block while playing
         live_req = -1;
         {                                           /* (the UI asked for a section it checked: no hash here) */
             arrangement_apply(s);
+            memset((void *)pat_req, 0, sizeof pat_req);   /* (MOSS v2: the whole section wins) */
             song.rec = 0;                           /* (a take does not run on into another section) */
             live_sec = (int8_t)s;
             seq_reset_tracks(clk_pos);              /* on the bar: every track from its step 0 */
@@ -2595,6 +2601,14 @@ static void live_block(void)                       /* once a block while playing
             if (srec == 2u)
                 srec_add(s);
         }
+    }
+    {
+        uint32_t k;
+        for (k = 0; k < NTRK; k++)                  /* (MOSS v2) a track's own pattern, on this bar */
+            if (pat_req[k]) {
+                track_pattern_apply(k, pat_req[k] - 1u);
+                pat_req[k] = 0;
+            }
     }
     if (srec == 1u && live_sec >= 0) {
         srec = 2;
@@ -2679,7 +2693,17 @@ static void seq_stop(void)
     fill_bar_on = 0;
     song.playing = 0;
     drum_defer = 0;
-    q_apply();                                      /* (MOSS) STOP: what waited for the bar, now */                                 /* (MOSS) no swung drum sound left waiting */
+    q_apply();                                      /* (MOSS) STOP: what waited for the bar, now */
+#if FELUCCA_ARRANGER
+    {
+        uint32_t k;
+        for (k = 0; k < NTRK; k++)                  /* (MOSS v2) a pattern asked for: now */
+            if (pat_req[k]) {
+                track_pattern_apply(k, pat_req[k] - 1u);
+                pat_req[k] = 0;
+            }
+    }
+#endif                                 /* (MOSS) no swung drum sound left waiting */
     for (i = 0; i < NTRK; i++) {
         seq_release(&trk[i]);
         locks_restore(&trk[i]);                    /* the parameters back to their base */

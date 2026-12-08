@@ -238,6 +238,53 @@ static void t_moss_bar_mute(void)
     run_block();
     drum_mute = 0;
 }
+/* (MOSS v2) PATTERNS PER TRACK: the drum track asked for section B's pattern mid-bar takes it on the next bar, alone:
+ * the bass keeps its own pattern and every track keeps its sound */
+static void t_moss_track_pattern(void)
+{
+    static uint64_t h[64];
+    uint32_t i, n, a = 0, b = 0, ok;
+    uint64_t bar = (uint64_t)(2u * FS / CTL);
+    int16_t lvl;
+    step_t bass3;
+    reset(120);
+    TDRUM->p[P_SLEN] = 16;
+    for (i = 0; i < 16u; i += 4u)
+        dstep_set(&TDRUM->dstep[i], lane_of_note(36), LV_NORM, 0);   /* A: four kicks */
+    trk[0].step[3].n = 1, trk[0].step[3].note[0] = 40, trk[0].step[3].time = ST_NOTE, trk[0].step[3].vel = 100;
+    proj_capture(&proj_slot[0]);
+    memset(TDRUM->dstep, 0, sizeof TDRUM->dstep);
+    for (i = 0; i < 16u; i += 2u)
+        dstep_set(&TDRUM->dstep[i], lane_of_note(42), LV_NORM, 0);   /* B: eight hats, no kick */
+    TDRUM->p[P_SLEN] = 16;
+    memset(trk[0].step, 0, sizeof trk[0].step);    /* (B's bass: empty) */
+    proj_capture(&proj_slot[1]);
+    proj_apply(&proj_slot[0], 1);                    /* A is the loop */
+    TDRUM->p[P_LEVEL] = 77;                          /* a sound value changed since: must stay */
+    lvl = TDRUM->p[P_LEVEL];
+    bass3 = trk[0].step[3];
+    transport_req = 1;
+    for (i = 0; i < bar / 2u; i++)
+        run_block();
+    pat_req[TRK_DRUM] = 2;                           /* B, for the drums */
+    for (i = 0; i < bar * 3u / 2u; i++)
+        run_block();
+    n = moss_hits(42, h, 64);
+    for (i = 0; i < n; i++) {
+        if (h[i] < bar - 2u) a++;
+        else b++;
+    }
+    ok = a == 0u && b == 8u && pat_cur[TRK_DRUM] == 1 && !pat_req[TRK_DRUM];
+    ok &= !dstep_has(&TDRUM->dstep[0], lane_of_note(36)) && TDRUM->p[P_LEVEL] == lvl;
+    ok &= memcmp(&trk[0].step[3], &bass3, sizeof bass3) == 0;
+    if (!ok) printf("seq2:   hats before the bar %u, after %u, cur %d\n", a, b, pat_cur[TRK_DRUM]);
+    check(ok, "(MOSS v2) a track's pattern from another section, on the next bar; the others and its sound stay");
+    pat_req[0] = 1;                                  /* stopping applies what waits */
+    transport_req = 2;
+    run_block();
+    check(pat_cur[0] == 0 && !pat_req[0], "(MOSS v2) STOP: a pattern asked for is taken at once");
+    proj_slot[0].magic = proj_slot[1].magic = 0;
+}
 static void t_swing_odd(void)
 {
     uint32_t i, ok = 1, starts0 = 0, startsd = 0;
@@ -2250,6 +2297,7 @@ int main(void)
     t_swing_odd();
     t_moss_lane_swing();
     t_moss_bar_mute();
+    t_moss_track_pattern();
     t_len_phase();
     t_ratchet();
     t_roll();

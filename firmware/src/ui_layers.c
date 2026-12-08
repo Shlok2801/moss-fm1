@@ -17,7 +17,8 @@
  *         9 fill while held, 10 fill the next bar, the last white key: tap tempo
  *   SAVE  keys 1..4 play section A..D (on the next bar; two or more tapped while SAVE stays held: a chain of
  *         them, looped, each for its pattern's bars), 5..8 store the loop into A..D, 13 loop / song,
- *         14 SONG REC (the order you play becomes the song), 16 the song page
+ *         9..12 (MOSS v2) the selected track's own pattern A..D (on the next bar), 14 SONG REC (the order you
+ *         play becomes the song), 16 the song page
  * The keys' part runs in the audio ISR (seq.c layer_now: no lag, no lost press); the SEQ, SEL and
  * GLO keys come to the UI through seq.c lk_q. HOLD: REC held clears the track, SAVE held saves the
  * project (a ring fills; let go before and nothing happens). */
@@ -26,6 +27,35 @@ static const char *const LAYER_NAME[LY_COUNT] = {"", "punch", "erase", "roll", "
 static void section_store(uint32_t s);                  /* project.c */
 static void section_load(uint32_t s);
 static uint8_t sec_armed;                               /* store over a used section: the key again within 3 s */
+/* (MOSS v2) PATTERNS PER TRACK: track k to its pattern of section s (A..D). Playing: on the next bar (asked again
+ * before it: cancelled), OCT- held: at once; stopped: at once. Not while the song plays */
+UI_SMALL static void pattern_ask(uint32_t k, uint32_t s)
+{
+    char b[8] = "1>A";
+    s &= 3u;
+    b[0] = (char)('1' + k);
+    b[2] = (char)('A' + s);
+    if (k >= NTRK)
+        return;
+    if (arrangement_clock.running) {
+        ui_message("SONG PLAYS");
+    } else if (!((arrangement_ready() >> s) & 1u)) {
+        b[0] = (char)('A' + s), b[1] = 0;
+        ui_say("EMPTY ", b);
+    } else if (!q_now()) {
+        fm1_irq_off();
+        pat_req[k] = (uint8_t)(pat_req[k] == s + 1u ? 0u : s + 1u);
+        fm1_irq_on();
+        ui_say(pat_req[k] ? "NEXT " : "OFF ", b);
+    } else {
+        fm1_irq_off();
+        pat_req[k] = 0;
+        track_pattern_apply(k, s);
+        fm1_irq_on();
+        ui_say("PAT ", b);
+    }
+    ui.force = 1;
+}
 static uint32_t sec_armed_ms;
 static uint8_t chain_tap[CHAIN_MAX], chain_taps;        /* the section keys tapped in this SAVE hold (the first
                                                          * is asked for at once; two or more: a chain on release) */
@@ -403,6 +433,8 @@ UI_SMALL static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
                 section_store(s);
                 ui_say("SAVED ", b);
             }
+        } else if (w >= 8 && w < 12) {               /* (MOSS v2) the selected track's own pattern A..D */
+            pattern_ask(song.sel, (uint32_t)w - 8u);
         } else if (w == 12) {
             if (srec) {
                 ui_message("REC IS ON");
@@ -1036,6 +1068,14 @@ UI_SMALL static void layer_screen_draw(void)
             tl[4 + i].fg = sec_armed == i + 1u ? C_BLACK : TE_G4;
             tl[4 + i].top = TE_DIM[i];
         }
+        for (i = 0; i < 4u; i++) {                      /* (MOSS v2) 9..12: the selected track's pattern A..D */
+            int used = (ready >> i) & 1u, cur = pat_cur[song.sel % NTRK] == (int8_t)i, nx = pat_req[song.sel % NTRK] == i + 1u;
+            str_cpy(tl[8 + i].lab, "pat A", 8);       /* (the selected track's: its colour) */
+            tl[8 + i].lab[4] = (char)('A' + i);
+            tl[8 + i].bg = used ? (cur ? TE_COL[song.sel % NTRK] : TE_G2) : TE_G1;
+            tl[8 + i].fg = used ? (cur ? C_BLACK : C_WHITE) : TE_G3;
+            tl[8 + i].top = nx ? C_WHITE : TE_DIM[song.sel % NTRK];
+        }
         str_cpy(tl[12].lab, arrangement_enabled ? "song" : "loop", 8);
         tl[12].bg = arrangement_enabled ? C_WHITE : TE_G2;
         tl[12].fg = arrangement_enabled ? C_BLACK : C_WHITE;
@@ -1117,7 +1157,9 @@ UI_SMALL static void hold_screen_draw(void)
  *   KNOB 1   BASS: track 1's filter (low-pass side) and decay together, darker = shorter
  *   KNOB 2   the target's FILTER          KNOB 3  its DELAY send      KNOB 4  its SWING
  *   keys 1..4 mute tracks, 5..8 solo, 9 fill (held), 10 BREAK (drums and bass out / back), 11 delay throw,
- *   12 reverb throw, 13 KILL LOW, 14 FREEZE, 15 LOOP 8 (held), 16 tap tempo */
+ *   12 reverb throw, 13 KILL LOW, 14 FREEZE, 15 LOOP 8 (held), 16 tap tempo
+ *   (v2) black keys F#3 G#3 A#3 C#4: the target track's pattern A..D (PATTERNS PER TRACK), D#4 F#4 G#4 A#4: the
+ *   whole section A..D; both on the next bar (OCT- held: at once) */
 /* perf_on, perf_shown_last, perf_brk, perf_dt (the drum target, 0 the kit, 1..16 a sound): ui_draw.c */
 static int8_t perf_fx = -1;                             /* the punch-in a PERFORM key holds */
 static uint16_t perf_down;                              /* the white keys held */
@@ -1153,10 +1195,40 @@ UI_SMALL static void perf_punch(int32_t fx, uint32_t down)
             punch.req = -1;
     }
 }
+/* (MOSS v2) a whole section A..D, as SAVE + 1..4: playing, on the next bar; stopped, the loop at once */
+UI_SMALL static void perf_scene(uint32_t s)
+{
+    char b[2] = {(char)('A' + (s & 3u)), 0};
+    s &= 3u;
+    if (arrangement_clock.running) {
+        ui_message("SONG PLAYS");
+    } else if (!((arrangement_ready() >> s) & 1u)) {
+        ui_say("EMPTY ", b);
+    } else if (song.playing) {
+        fm1_irq_off();
+        chain_n = 0;
+        live_req = (int8_t)s;
+        fm1_irq_on();
+        ui_say("NEXT: ", b);
+    } else {
+        section_load(s);
+        ui_say("LOADED ", b);
+    }
+}
+static void perf_black(uint32_t b);                     /* (the motion recording key: below) */
 UI_SMALL static void perf_key(uint32_t k, uint32_t down)
 {
     int32_t w = punch_key(k);
-    if (w < 0 || w > 15)
+    if (w < 0) {                                        /* (MOSS v2) a black key: F#3..C#4 the target's pattern
+                                                         * A..D, D#4..A#4 the whole section A..D */
+        uint32_t b;
+        for (b = 0; b < sizeof PUNCH_BLACK && PUNCH_BLACK[b] != k; b++)
+            ;
+        if (down && b < sizeof PUNCH_BLACK)
+            perf_black(b);
+        return;
+    }
+    if (w > 15)
         return;
     if (down)
         perf_down |= (uint16_t)(1u << w);
@@ -1196,6 +1268,13 @@ UI_SMALL static void perf_key(uint32_t k, uint32_t down)
     } else if (down) {
         tap_tempo();
     }
+}
+UI_SMALL static void perf_black(uint32_t b)
+{
+    if (b < 4u)
+        pattern_ask(song.sel, b);
+    else if (b < 8u)
+        perf_scene(b - 4u);
 }
 /* what the target is: a synth track, the drum kit, or one drum sound (lane + 1) */
 UI_SMALL static uint32_t perf_lane(void) { return song.sel == TRK_DRUM ? perf_dt : 0u; }
@@ -1299,10 +1378,17 @@ static void perf_draw(void)
         str_cpy(sub, "track 1", sizeof sub);
         sub[6] = (char)('1' + sel);
     } else if (!ln) {
-        str_cpy(sub, "drums: kit  oct+", sizeof sub);
+        str_cpy(sub, "drums: kit", sizeof sub);
     } else {
         str_cpy(sub, "drums: ", sizeof sub);
         str_cpy(sub + 7, LANE_SHORT[ln - 1u], 8);
+    }
+    if (pat_cur[sel % NTRK] >= 0 || pat_req[sel % NTRK]) {   /* (MOSS v2) its pattern, and the one asked for */
+        uint32_t n = str_len(sub);
+        sub[n++] = ' ', sub[n++] = (char)(pat_cur[sel % NTRK] >= 0 ? 'A' + pat_cur[sel % NTRK] : '-');
+        if (pat_req[sel % NTRK])
+            sub[n++] = '>', sub[n++] = (char)('A' + pat_req[sel % NTRK] - 1);
+        sub[n] = 0;
     }
     {   /* the four knobs: bass, the target's filter, delay, swing */
         const track_t *bt = &trk[0];
