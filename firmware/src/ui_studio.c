@@ -6,7 +6,8 @@
  * LAYERS (a function button held: what the 16 white keys and the knobs do now), HOLD (a hold to
  * confirm: clear, save), REC (armed / free take). Every band is drawn into the canvas only when its
  * signature changed. */
-static uint8_t drum_page, drum_cursor;   /* drum_page: 0 GRID, 1 KIT, 2 SOUND (2.7: a sound's TUNE, DECAY) */
+static uint8_t drum_page, drum_cursor;   /* drum_page: 0 GRID, 1 KIT, 2 SOUND (2.7: a sound's TUNE, DECAY), 3 SEND (MOSS) */
+#define DRUM_PAGES 4u
 #define drum_lane pen_lane                 /* (2.7.1) one drum sound picked everywhere: the GRID, SOUND, the SEQ layer, a pad
                                             * played (seq.c pen_lane) */
 /* (2.7.1) the black keys pick the drum sound on the GRID page and in the SEQ layer (the pages: OCT- / OCT+), never heard;
@@ -393,13 +394,14 @@ UI_SMALL static void drum_screen_draw(void)
         cv_text(44, 6, &FONT_L, DRUM_KIT_NAMES[kit], C_WHITE);
         cv_text(194, 1, &FONT_S, "grid", drum_page == 0 ? C_WHITE : TE_G3);
         cv_text(194, 15, &FONT_S, "kit", drum_page == 1 ? C_WHITE : TE_G3);
-        cv_text(194, 29, &FONT_S, "sound", drum_page == 2 ? C_WHITE : TE_G3);
-        cv_rect(188, 5 + (int32_t)drum_page * 14, 3, 9, TE_DRUM);
+        cv_text(194, 29, &FONT_S, drum_page == 3 ? "send" : "sound", drum_page >= 2 ? C_WHITE : TE_G3);   /* (MOSS: SEND shares the row) */
+        cv_rect(188, 5 + (int32_t)(drum_page < 2 ? drum_page : 2u) * 14, 3, 9, TE_DRUM);
         cv_blit(0, 40);
     }
     sig = drum_page + drum_lane * 7u + drum_cursor * 101u + song.playing * 71u + len * 3u + ui.sheet * 7919u +
           (uint32_t)(TDRUM->micro[drum_cursor] + 64) * 104729u + step_fill(TDRUM, drum_cursor) * 13u;
     for (i = 0; i < DRUM_LANES; i++) sig = sig * 5u + (uint32_t)(drum_tune[i] + 8) * 9u + (uint32_t)(drum_dec[i] + 4);
+    for (i = 0; i < DRUM_LANES; i++) sig = sig * 7u + drum_sdly[i] * 16u + drum_srev[i];   /* (MOSS) */
     if (song.playing) sig = sig * 31u + TDRUM->seq_idx;
     for (i = 0; i < DRUM_LANES; i++) sig = sig * 3u + (pad_lit[i] != 0);
     for (i = 0; i < len; i++) {
@@ -452,12 +454,17 @@ UI_SMALL static void drum_screen_draw(void)
             for (i = 0; i < DRUM_LANES; i++) {
                 int32_t x = 2 + (int32_t)(i % 4u) * 60, y = (int32_t)(i / 4u) * 25;
                 cv_rect(x, y, 56, 23, pad_lit[i] ? TE_DRUM : TE_G1);
-                if (drum_page == 2u && i == drum_lane) {
+                if (drum_page >= 2u && i == drum_lane) {
                     cv_rect(x, y, 56, 1, C_WHITE), cv_rect(x, y + 22, 56, 1, C_WHITE);
                     cv_rect(x, y, 1, 23, C_WHITE), cv_rect(x + 55, y, 1, 23, C_WHITE);
                 }
                 if (drum_page == 2u && (drum_tune[i] || drum_dec[i]))
                     cv_rect(x + 3, y + 3, 4, 4, TE_DRUM);
+                if (drum_page == 3u) {                 /* SEND (MOSS): the sound's delay share as a bar along its foot */
+                    int32_t w = (int32_t)drum_sdly[i] * 50 / DRUM_SEND_MAX;
+                    if (w)
+                        cv_rect(x + 3, y + 19, w, 2, pad_lit[i] ? C_BLACK : TE_DRUM);
+                }
                 te_text_c(x + 28, y + 4, LANE_SHORT[i], pad_lit[i] ? C_BLACK : i == drum_lane ? C_WHITE : TE_G3);
             }
         }
@@ -467,7 +474,8 @@ UI_SMALL static void drum_screen_draw(void)
         static char v[4][12];
         const char *val[4] = {v[0], v[1], v[2], v[3]};
         static const char *const LG[4] = {"sound", "step", "hit", "level"}, *const LK[4] = {"kit", "level", "reverb", "pan"},
-                                 *const LS[4] = {"sound", "tune", "decay", "level"};
+                                 *const LS[4] = {"sound", "tune", "decay", "level"},
+                                 *const LD[4] = {"sound", "delay", "reverb", "kit dly"};   /* (MOSS) */
         int32_t ratio[4];
         if (!drum_page) {
             const dstep_t *s = &TDRUM->dstep[drum_cursor];
@@ -481,6 +489,17 @@ UI_SMALL static void drum_screen_draw(void)
             ratio[3] = dstep_has(s, drum_lane) ? (int32_t)lvl_rank(dstep_lvl(s, drum_lane)) * 333 : 0;   /* ghost left ..
                                                                      * hard right (2.5: it followed the stored order) */
             te_dials(184, LG, val, ratio, 1u, &footer);
+        } else if (drum_page == 3u) {                  /* SEND (MOSS): the sound, its share of the delay and the reverb,
+                                                        * the kit's delay send */
+            str_cpy(v[0], LANE_SHORT[drum_lane], 8);
+            fmt_int(v[1], (int32_t)drum_sdly[drum_lane] * 100 / DRUM_SEND_MAX);
+            fmt_int(v[2], (int32_t)drum_srev[drum_lane] * 100 / DRUM_SEND_MAX);
+            fmt_int(v[3], song.g[G_DRDLY] * 100 / 127);
+            ratio[0] = (int32_t)drum_lane * 1000 / (DRUM_LANES - 1);
+            ratio[1] = (int32_t)drum_sdly[drum_lane] * 1000 / DRUM_SEND_MAX;
+            ratio[2] = (int32_t)drum_srev[drum_lane] * 1000 / DRUM_SEND_MAX;
+            ratio[3] = song.g[G_DRDLY] * 1000 / 127;
+            te_dials(184, LD, val, ratio, 4u, &footer);
         } else if (drum_page == 2u) {                  /* SOUND (2.7): the sound, its TUNE and DECAY, the drums' level */
             str_cpy(v[0], LANE_SHORT[drum_lane], 8);
             fmt_int(v[1], drum_tune[drum_lane]);
@@ -659,7 +678,7 @@ UI_SMALL static void drum_screen_input(uint32_t pressed, uint32_t home, uint32_t
             else if (!song.playing && arrangement_enabled && !arr_valid(&arrangement, arrangement_ready())) ui_message("EMPTY SECTION: REC");
             else transport_req = song.playing ? 2 : 1;
         } else if (b == B_SEQ || b == B_EDIT) {
-            drum_page = (uint8_t)((drum_page + 1u) % 3u);   /* GRID -> KIT -> SOUND (2.7) */
+            drum_page = (uint8_t)((drum_page + 1u) % DRUM_PAGES);   /* GRID -> KIT -> SOUND (2.7) -> SEND (MOSS) */
             ui.msg_t = 0;
             ui.force = 1;
         } else if (b == B_SAVE) {
@@ -667,13 +686,13 @@ UI_SMALL static void drum_screen_input(uint32_t pressed, uint32_t home, uint32_t
             return;
         }
     }
-    if ((s = panel_enc(EN_SELECT)) && (uint32_t)clamp((int32_t)drum_page + s, 0, 2) != drum_page) {   /* SELECT: grid <-
+    if ((s = panel_enc(EN_SELECT)) && (uint32_t)clamp((int32_t)drum_page + s, 0, DRUM_PAGES - 1) != drum_page) {   /* SELECT: grid <-
                                                                      * kit -> sound (2.7), its pages */
-        drum_page = (uint8_t)clamp((int32_t)drum_page + s, 0, 2);
+        drum_page = (uint8_t)clamp((int32_t)drum_page + s, 0, DRUM_PAGES - 1);
         ui.msg_t = 0;
         ui.force = 1;
     }
-    if (drum_page == 2u && notes) {                    /* SOUND (2.7): the key played picks its sound (it is heard
+    if (drum_page >= 2u && notes) {                    /* SOUND (2.7), SEND (MOSS): the key played picks its sound (it is heard
                                                         * as the keys always play it) */
         for (k = 0; k < 32u; k++)
             if ((notes >> k) & 1u) {
@@ -720,6 +739,15 @@ UI_SMALL static void drum_screen_input(uint32_t pressed, uint32_t home, uint32_t
                 fm1_irq_on();
                 sync_reload = 1;
             }
+        } else if (drum_page == 3u) {                  /* SEND (MOSS) */
+            if (k == 0) {
+                uint8_t l = (uint8_t)clamp(drum_lane + s, 0, DRUM_LANES - 1);
+                if (l != drum_lane) drum_hear(l);
+                drum_lane = l;
+            }
+            if (k == 1) drum_sdly[drum_lane] = (uint8_t)clamp(drum_sdly[drum_lane] + s, 0, DRUM_SEND_MAX);
+            if (k == 2) drum_srev[drum_lane] = (uint8_t)clamp(drum_srev[drum_lane] + s, 0, DRUM_SEND_MAX);
+            if (k == 3) song.g[G_DRDLY] = (int16_t)clamp(song.g[G_DRDLY] + s, 0, 127);
         } else if (drum_page == 2u) {                  /* SOUND (2.7) */
             if (k == 0) {
                 uint8_t l = (uint8_t)clamp(drum_lane + s, 0, DRUM_LANES - 1);

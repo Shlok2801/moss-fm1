@@ -639,6 +639,19 @@ int main(int argc, char **argv)
         drum_lane = 4; drum_cursor = 6; drum_page = 0; ui.force = 1; ui.msg_t = 0;
         drums.hits = 1u | 1u << 4; frame(); ppm("live-grid");
         drum_page = 1; ui.force = 1; drums.hits = 1u | 1u << 4; frame(); ppm("live-kit");
+        {   /* MOSS v1: the SEND page, after SOUND: KNOB 2 / 3 the sound's delay / reverb share, KNOB 4 the kit's delay */
+            uint8_t d0 = drum_sdly[4], r0 = drum_srev[4];
+            int16_t g0 = song.g[G_DRDLY];
+            drum_page = 2; ui.force = 1; encs[panel.enc[EN_SELECT]] = 1; frame();
+            check(drum_page == 3, "DRUMS (MOSS): SELECT after SOUND: the SEND page");
+            encs[panel.enc[EN_SELECT]] = 1; frame(); check(drum_page == 3, "DRUMS (MOSS): SEND is the last page");
+            drum_lane = 4;
+            encs[panel.enc[EN_K2]] = -10; frame(); check(drum_sdly[4] == d0 - 10, "SEND (MOSS): KNOB 2 the sound's delay share");
+            encs[panel.enc[EN_K3]] = -99; frame(); check(drum_srev[4] == 0 && r0 == DRUM_SEND_MAX, "SEND (MOSS): KNOB 3 the reverb share, bounded");
+            encs[panel.enc[EN_K4]] = 40; frame(); check(song.g[G_DRDLY] == g0 + 40, "SEND (MOSS): KNOB 4 the kit's delay send");
+            drum_sdly[7] = 3; ui.force = 1; drums.hits = 1u | 1u << 4; frame(); ppm("live-send");
+            drum_sdly[4] = d0; drum_sdly[7] = DRUM_SEND_MAX; drum_srev[4] = r0; song.g[G_DRDLY] = g0;
+        }
         drum_page = 0; song.sel = 1; go_home(); ui.force = 1;
         transport_req = 1; frames(30); song.rec = 2u; frame(); ui.force = 1; frame(); ppm("live-tracks");
         song.rec = 0; transport_req = 2; frames(2);

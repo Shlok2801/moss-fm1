@@ -104,6 +104,11 @@ static const uint8_t LANE_OF_GM[81 - 35 + 1] = {
 #define DRUM_DEC_MIN (-4)
 #define DRUM_DEC_MAX 3
 static int8_t drum_tune[DRUM_LANES], drum_dec[DRUM_LANES];
+/* MOSS v1, the DRUMS screen's SEND page: each of the 16 sounds' own share of the kit's delay and reverb sends,
+ * 0 (none) .. DRUM_SEND_MAX (the kit's send in full, as in SLOOP: so a project from before sounds the same) */
+#define DRUM_SEND_MAX 15
+static uint8_t drum_sdly[DRUM_LANES] = {15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15},
+               drum_srev[DRUM_LANES] = {15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15};
 static const uint8_t DK_SMP[4] = {47, 60, 74, 87};   /* a sample's DECAY -4 .. -1: -60 dB in 60, 120, 250, 500 ms */
 #define DRUM_CLICK(n) ((n) == 76u || (n) == 77u)    /* (the click's wood block: no lane, never tuned) */
 static uint32_t lane_of_note(uint32_t note);
@@ -371,6 +376,16 @@ static void drum_on(uint32_t note, uint32_t vel)
     }
 }
 
+/* (MOSS v1) a voice's send: the kit's send scaled by its sound's own share (the click has no lane: full) */
+static inline int32_t drum_lane_send(int32_t send, const uint8_t *share, const voice_t *v)
+{
+    uint32_t sh;
+    if (!send)
+        return 0;
+    sh = DRUM_CLICK(v->note) ? DRUM_SEND_MAX : share[lane_of_note(v->note)];
+    return sh >= DRUM_SEND_MAX ? send : send * (int32_t)sh / DRUM_SEND_MAX;
+}
+
 /* adds the drums into the dry mix and the reverb and delay sends; mono != 0: into mono instead, before
  * the pan and the sends (the SLICER, slicer.c slicer_drums, does those after it) */
 static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dly, int32_t *mono, uint32_t n)
@@ -398,6 +413,7 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
         uint32_t m = n < CTL ? n : CTL;             /* (the mix runs in blocks of CTL) */
         if (!v->active || !drums.synth[k])
             continue;
+        int32_t vs = drum_lane_send(send, drum_srev, v), vd = drum_lane_send(dsend, drum_sdly, v);   /* (MOSS) */
         if (!ds_render(&drums.ds[k], ds_buf, m))
             v->active = 0;
         for (i = 0; i < m; i++) {
@@ -412,10 +428,10 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
             }
             ml[i] += (s * DRUM_VOICE_GL(k, gl)) >> 12;
             mr[i] += (s * DRUM_VOICE_GR(k, gr)) >> 12;
-            if (send)
-                rev[i] += mulq15(s, send);
-            if (dsend)
-                dly[i] += mulq15(s, dsend);
+            if (vs)
+                rev[i] += mulq15(s, vs);
+            if (vd)
+                dly[i] += mulq15(s, vd);
         }
         if (!v->active) {
             drums.tail += v->s[7];                  /* ended: no step at the end */
@@ -429,9 +445,11 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
             continue;
         z = drum_zone_of(v);
         uint32_t frac = v->ph[1], stepq = (uint32_t)v->s[5];   /* Q16 source samples per output (drum_on) */
-        int32_t g;
+        int32_t g, vs, vd;
         if (!v->active)
             continue;
+        vs = drum_lane_send(send, drum_srev, v);    /* (MOSS) this sound's share of the sends */
+        vd = drum_lane_send(dsend, drum_sdly, v);
         g = mulq15(lvl, v->vel * 258);
         g += g * 3 >> 2;                           /* x1.75 (+5 dB): as loud as the synthesised kits */
         for (i = 0; i < n; i++) {
@@ -474,10 +492,10 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
             }
             ml[i] += (s * DRUM_VOICE_GL(k, gl)) >> 12;
             mr[i] += (s * DRUM_VOICE_GR(k, gr)) >> 12;
-            if (send)
-                rev[i] += mulq15(s, send);
-            if (dsend)
-                dly[i] += mulq15(s, dsend);
+            if (vs)
+                rev[i] += mulq15(s, vs);
+            if (vd)
+                dly[i] += mulq15(s, vd);
         }
         v->ph[1] = frac;
     }
