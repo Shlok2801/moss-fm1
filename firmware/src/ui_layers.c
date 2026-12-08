@@ -431,9 +431,21 @@ UI_SMALL static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
         if (k == 1u) {                                      /* (2.6) the black key F#3: MIDI LEARN on / off */
             ml_toggle();
         } else if (w >= 0 && w < 4) {
-            trk[w].p[P_MUTE] = (int16_t)!trk[w].p[P_MUTE];
+            if (q_now())
+                trk[w].p[P_MUTE] = (int16_t)!trk[w].p[P_MUTE];
+            else {                                          /* (MOSS) on the next bar */
+                fm1_irq_off();
+                q_mute ^= (uint8_t)(1u << w);
+                fm1_irq_on();
+            }
         } else if (w >= 4 && w < 8) {
-            song.solo ^= (uint8_t)(1u << (w - 4));
+            if (q_now())
+                song.solo ^= (uint8_t)(1u << (w - 4));
+            else {
+                fm1_irq_off();
+                q_solo ^= (uint8_t)(1u << (w - 4));
+                fm1_irq_on();
+            }
         } else if (w == 8) {
             fill_held = 1;                                  /* FILL while held */
         } else if (w == 9) {
@@ -970,6 +982,8 @@ UI_SMALL static void layer_screen_draw(void)
             tl[4 + i].bg = so ? C_WHITE : TE_G1;
             tl[4 + i].fg = so ? C_BLACK : TE_G3;
             tl[4 + i].top = TE_DIM[i];
+            if ((q_mute >> i) & 1u) tl[i].top = C_WHITE;           /* (MOSS) waiting for the bar */
+            if ((q_solo >> i) & 1u) tl[4 + i].top = C_WHITE;
         }
         str_cpy(tl[8].lab, "fill", 8);                  /* key 9: held = a fill; key 10: the next bar is one */
         tl[8].bg = fill_now ? C_WHITE : TE_G1;

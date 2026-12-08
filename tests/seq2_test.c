@@ -208,6 +208,36 @@ static void t_moss_lane_swing(void)
     for (i = 0; i < DRUM_LANES; i++)
         drum_sswg[i] = 0;
 }
+/* (MOSS v1) a drum sound muted while playing (EDIT mute mode) lands on the next bar: the rest of this bar plays,
+ * not one hit of the next */
+static void t_moss_bar_mute(void)
+{
+    static uint64_t h[64];
+    uint32_t i, n, a = 0, b = 0, ok;
+    uint64_t bar = (uint64_t)(2u * FS / CTL);        /* 120 BPM: a bar is 2 s */
+    reset(120);
+    TDRUM->p[P_SLEN] = 16;
+    for (i = 0; i < 16u; i++)
+        dstep_set(&TDRUM->dstep[i], lane_of_note(42), LV_NORM, 0);
+    transport_req = 1;
+    for (i = 0; i < bar / 2u; i++)                   /* half a bar, then the mute is asked */
+        run_block();
+    q_drum ^= (uint16_t)(1u << lane_of_note(42));
+    ok = !(drum_mute & (1u << lane_of_note(42)));
+    for (i = 0; i < bar * 3u / 2u; i++)
+        run_block();
+    n = moss_hits(42, h, 64);
+    for (i = 0; i < n; i++) {
+        if (h[i] < bar - 2u) a++;
+        else b++;
+    }
+    ok &= a == 16u && b == 0u && (drum_mute & (1u << lane_of_note(42))) && !q_drum;
+    if (!ok) printf("seq2:   hats in bar 1: %u, after: %u\n", a, b);
+    check(ok, "(MOSS) a drum mute asked mid-bar: the bar plays out, the next is silent");
+    transport_req = 2;
+    run_block();
+    drum_mute = 0;
+}
 static void t_swing_odd(void)
 {
     uint32_t i, ok = 1, starts0 = 0, startsd = 0;
@@ -2219,6 +2249,7 @@ int main(void)
     t_burst();
     t_swing_odd();
     t_moss_lane_swing();
+    t_moss_bar_mute();
     t_len_phase();
     t_ratchet();
     t_roll();

@@ -1916,13 +1916,19 @@ int main(int argc, char **argv)
         live(0, 0, 0, 0); ok &= song.playing && (lv_out[1] & 1u) && lv_out[20] < trk_len(&trk[0]) && lv_out[21] == trk_len(&trk[0]);
         check(ok, "LIVE: PLAY plays; the reply says so");
         live(2, LY_MIX, 0, 1); live(2, LY_MIX, 0, 0); frame();
-        ok = trk[0].p[P_MUTE] && (lv_out[9] & 1u);
+        ok = !trk[0].p[P_MUTE] && (q_mute & 1u);        /* (MOSS) playing: the mute waits for the bar */
+        { uint32_t f; for (f = 0; f < 400u && q_mute; f++) frame(); }
+        frame(); live(0, 0, 0, 0);                       /* (the state again: the reply says it) */
+        ok &= trk[0].p[P_MUTE] && !q_mute && (lv_out[9] & 1u);
+        check(ok, "LIVE (MOSS): a GLO mute pressed while playing lands on the next bar");
+        fm1_in.buttons |= dyn_bit[0];                    /* OCT- held: at once */
         live(2, LY_MIX, 0, 1); live(2, LY_MIX, 0, 0);
         ok &= !trk[0].p[P_MUTE];
         live(2, LY_MIX, 5, 1); live(2, LY_MIX, 5, 0);
         ok &= song.solo == 2u;
         live(2, LY_MIX, 5, 1); live(2, LY_MIX, 5, 0);
         ok &= !song.solo;
+        fm1_in.buttons &= ~dyn_bit[0];
         live(2, LY_MIX, 8, 1); ok &= fill_held == 1u; live(2, LY_MIX, 8, 0); ok &= !fill_held;
         live(2, LY_MIX, 9, 1); ok &= fill_arm == 1u && (lv_out[1] & 32u) != 0u;
         live(2, LY_MIX, 9, 1); ok &= !fill_arm;

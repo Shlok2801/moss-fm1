@@ -1311,6 +1311,12 @@ static void step_fill_set(track_t *t, uint32_t idx, uint32_t v)
 }
 static volatile uint8_t fill_held;           /* GLO + key 9 down (the UI) */
 static volatile uint8_t fill_arm;            /* GLO + key 10: the next bar is a fill (the UI; the ISR clears it) */
+/* (MOSS v1) mutes and solos land on the next bar while playing (OCT- held: at once): the UI flips a bit here, the
+ * ISR applies them on the bar (events_block) or at STOP. Bits: tracks 1..4 (mute), tracks 1..4 (solo), drum sounds */
+static volatile uint8_t q_mute, q_solo;
+static volatile uint16_t q_drum;
+/* the UI: now (stopped, or OCT- held) or on the next bar */
+static int q_now(void) { return !song.playing || (fm1_in.buttons & dyn_bit[0]) != 0u; }
 static uint8_t fill_bar_on;                  /* that bar, while it plays (the ISR) */
 static uint8_t fill_now;                     /* this block is a fill: fill_held || fill_bar_on, read once a block */
 static uint32_t fill_last_bar = 0xFFFFFFFFu; /* clk_beat / 4 of the last bar seen (events_block) */
@@ -1490,6 +1496,17 @@ static uint16_t er_lanes;                     /* drums: lanes held */
  * state: never saved, not undone; a project load or NEW clears it */
 static volatile uint16_t drum_mute;
 static volatile uint8_t er_mute;
+static void q_apply(void)
+{
+    uint32_t i;
+    for (i = 0; i < NTRK; i++)
+        if ((q_mute >> i) & 1u)
+            trk[i].p[P_MUTE] = (int16_t)!trk[i].p[P_MUTE];
+    song.solo ^= q_solo;
+    drum_mute ^= q_drum;
+    q_mute = q_solo = 0;
+    q_drum = 0;
+}
 static uint32_t er_notes[4];                  /* synth: notes held (bit per MIDI note) */
 static volatile uint8_t er_flash;             /* something was erased (the UI flashes) */
 
@@ -2244,7 +2261,13 @@ static void key_down(uint32_t k)
             return;
         }
         if (is_drum(t) && er_mute) {                  /* MUTE: the white key's sound off / on in the sequencer */
-            drum_mute ^= (uint16_t)(1u << lane_of_key(k));
+            if (q_now())
+                drum_mute ^= (uint16_t)(1u << lane_of_key(k));
+            else {                                    /* (MOSS) on the next bar */
+                fm1_irq_off();
+                q_drum ^= (uint16_t)(1u << lane_of_key(k));
+                fm1_irq_on();
+            }
             return;
         }
         kb_kind[k] = KS_ERASE;
@@ -2645,7 +2668,8 @@ static void seq_stop(void)
     fill_arm = 0;
     fill_bar_on = 0;
     song.playing = 0;
-    drum_defer = 0;                                 /* (MOSS) no swung drum sound left waiting */
+    drum_defer = 0;
+    q_apply();                                      /* (MOSS) STOP: what waited for the bar, now */                                 /* (MOSS) no swung drum sound left waiting */
     for (i = 0; i < NTRK; i++) {
         seq_release(&trk[i]);
         locks_restore(&trk[i]);                    /* the parameters back to their base */
@@ -3395,6 +3419,7 @@ static void events_block(uint32_t n)
         fill_last_bar = clk_beat >> 2;
         fill_bar_on = fill_arm;
         fill_arm = 0;
+        q_apply();                                  /* (MOSS) the mutes and solos waiting for this bar */
     }
     fill_now = (uint8_t)(fill_held || fill_bar_on);
     {   /* GLO > SYSTEM > IN changed to or from CH n, or a channel of GLO > MIDI / DRUMS (2.6): what the other routing
