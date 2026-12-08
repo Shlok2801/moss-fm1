@@ -79,8 +79,8 @@ int main(void)
     song.g[G_DRREV] = 0;                                 /* (no reverb tail between the checks) */
     slot_build(0, notes, lens, 4);
     check(usr_nz[0] == 4u && !usr_nz[1], "USR1 read by smp_user_scan: 4 zones; USR2 empty");
-    check(DRUM_SYN == DRUM_USR + 5u && DRUM_KITS == DRUM_SYN + 4u && !strcmp(DRUM_KIT_NAMES[DRUM_USR], "USR1") && !strcmp(DRUM_KIT_NAMES[DRUM_USR + 3u], "USR4") &&
-          !strcmp(DRUM_KIT_NAMES[DRUM_PAIR], "USR3+4") && DRUM_PAIR == DRUM_SYN - 1u && !strcmp(DRUM_KIT_NAMES[DRUM_SAMPLED], "808"),
+    check(DRUM_SYN == DRUM_USR + 5u && DRUM_KITS == DRUM_MOSS + DS_NMOSS && DRUM_MOSS == DRUM_SYN + 4u && !strcmp(DRUM_KIT_NAMES[DRUM_USR], "USR1") && !strcmp(DRUM_KIT_NAMES[DRUM_USR + 3u], "USR4") &&
+          !strcmp(DRUM_KIT_NAMES[DRUM_PAIR], "USR4+") && DRUM_PAIR == DRUM_SYN - 1u && !strcmp(DRUM_KIT_NAMES[DRUM_SAMPLED], "808"),
           "KIT: USR1..USR4, USR3+4 after the synthesised kits (the old kit numbers kept)");
     check(SMP_USER_OFF(0u) == 0xA0000u && SMP_USER_OFF(2u) == 0xC8000u && SMP_USER_OFF(3u) == 0xE7000u &&
           FL_STORE_OK(0xE7000u, 0x14000u) && !FL_STORE_OK(0xE7000u, 0x14001u) && !FL_STORE_OK(0xFB000u, 0x1000u) &&
@@ -132,16 +132,14 @@ int main(void)
         static const uint32_t l3[2] = {30000, 4000}, l4[2] = {6000, 60000};
         slot_build(2, n3, l3, 2);
         slot_build(3, n4, l4, 2);
-        check(usr_nz[2] == 2u && usr_nz[3] == 2u, "USR3 and USR4 read: 2 zones each (USR4 from its own place)");
+        check(usr_nz[2] == 0u && usr_nz[3] == 2u, "(MOSS v2) USR3 retired (its flash holds songs 2 and 3): never read; USR4: 2 zones");
         TDRUM->p[P_E0] = (int16_t)DRUM_PAIR;
         quiet(); drum_on(36, 110);
-        check(drum_voice_on(DZ_USR + 2 * 16 + 0), "USR3+4: KICK from USR3");
+        check(run_peak(40) < 64, "(MOSS v2) USR4+: KICK (it was USR3's): silent");
         quiet(); drum_on(38, 110);
-        check(drum_voice_on(DZ_USR + 3 * 16 + 0) && run_peak(40) > 2000, "USR3+4: SNARE from USR4, and it sounds");
-        quiet(); drum_on(46, 110); run_peak(4); drum_on(42, 110);
-        check(!drum_voice_on(DZ_USR + 3 * 16 + 1) && drum_voice_on(DZ_USR + 2 * 16 + 1), "USR3+4: the closed hat (USR3) chokes the open one (USR4)");
+        check(drum_voice_on(DZ_USR + 3 * 16 + 0) && run_peak(40) > 2000, "USR4+: SNARE from USR4, and it sounds");
         quiet(); drum_on(49, 110);
-        check(run_peak(40) < 64, "USR3+4: a lane in neither slot (CRASH): silent");
+        check(run_peak(40) < 64, "USR4+: a lane in neither slot (CRASH): silent");
         TDRUM->p[P_E0] = (int16_t)(DRUM_USR + 3u);       /* USR4 alone: its two sounds */
         quiet(); drum_on(36, 110);
         check(run_peak(40) < 64, "USR4 alone: no KICK there");

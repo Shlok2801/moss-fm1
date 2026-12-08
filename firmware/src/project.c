@@ -591,6 +591,15 @@ static void proj_apply(const project_t *p, int all)
 #include "arranger_scene.c"
 #endif
 static uint8_t sec_dirty, song_dirty;           /* live sections / the song: in RAM, not yet in flash */
+/* (MOSS v2) SONG SLOTS: three songs, each its sections A..D and its song order. proj_slot[] holds the song
+ * playing (song_cur); song 1's sections are SLOOP's objects, songs 2 and 3's live where USR3 was (storage.c
+ * OBJ_SONG0). The song orders: song 1's in the settings as SLOOP keeps it, songs 2 and 3's (and which song is
+ * on) in the settings' side record (songs_fill) */
+static uint8_t song_cur;
+#define SEC_OBJ(i) (song_cur ? OBJ_SONG0 + 4u * (song_cur - 1u) + ((i) & 3u) : OBJ_PROJECT0 + ((i) & 3u))
+#if FELUCCA_ARRANGER
+static arr_config_t arr_bank[SONG_N];            /* the orders of the songs not playing (the one playing: arrangement) */
+#endif
 #if FELUCCA_FLASH
 /* slot from flash into RAM (format 5, or an old one converted) */
 static union {
@@ -605,7 +614,7 @@ UI_SMALL static void *up_stage(void) { return &proj_tmp; }   /* upreset.c: a use
 UI_SMALL static void proj_fetch(uint32_t slot)
 {
     project_t *q = &proj_slot[slot & 3u];
-    int n = st_load(OBJ_PROJECT0 + (slot & 3u), &proj_tmp, sizeof proj_tmp);
+    int n = st_load(SEC_OBJ(slot), &proj_tmp, sizeof proj_tmp);
     if (!proj_import(q, &proj_tmp, n))
         q->magic = 0;
 }
@@ -622,7 +631,7 @@ UI_SMALL static void project_save(uint32_t slot)
     proj_capture(p);
 #if FELUCCA_FLASH
     if (flash_ok) {
-        if (st_save(OBJ_PROJECT0 + (slot & 3u), p, sizeof *p))
+        if (st_save(SEC_OBJ(slot), p, sizeof *p))
             ui_message("SAVE ERROR");
         else
             ui_say("SAVED SECTION ", SEC_NAME[slot & 3u]);
@@ -647,7 +656,7 @@ UI_SMALL static void project_erase(uint32_t slot)
         return;
     }
 #if FELUCCA_FLASH
-    if (flash_ok && st_save(OBJ_PROJECT0 + slot, &proj_slot[slot], 0)) {
+    if (flash_ok && st_save(SEC_OBJ(slot), &proj_slot[slot], 0)) {
         ui_message("ERASE ERROR");
         return;
     }
@@ -798,7 +807,56 @@ typedef struct {
                                                     * so 2.2 still reads its part (st_load cuts at its size) */
 } persist_t;
 _Static_assert(sizeof(side_rec_t) == 80u && sizeof(side_rec_t) <= ST_SIDE_MAX, "the side record: theme, favourites");
-static side_rec_t side_out;
+/* (MOSS v2) after SLOOP's side record: which song is on and the orders of songs 2 and 3, with a magic and a CRC (a
+ * SLOOP record leaves these bytes erased: song 1, as SLOOP) */
+#define SONGS_MAGIC 0x31474E53u                    /* "SNG1" */
+typedef struct {
+    uint32_t smagic;
+    uint8_t cur, rsv[3];
+#if FELUCCA_ARRANGER
+    arr_config_t arr[SONG_N - 1u];
+#endif
+    uint32_t scrc;
+} songs_rec_t;
+typedef struct {
+    side_rec_t s;
+    songs_rec_t g;
+} side2_t;
+_Static_assert(sizeof(side2_t) <= ST_SIDE_MAX, "the side record with the songs fits");
+static side2_t side_out;
+static songs_rec_t songs_saved;                    /* the songs part as flash has it (settings_save: written when it differs) */
+UI_SMALL static void songs_fill(songs_rec_t *g)
+{
+    uint32_t k;
+    memset(g, 0, sizeof *g);
+    g->smagic = SONGS_MAGIC;
+    g->cur = song_cur;
+#if FELUCCA_ARRANGER
+    for (k = 1; k < SONG_N; k++)
+        g->arr[k - 1u] = k == song_cur ? arrangement : arr_bank[k];
+#endif
+    (void)k;
+    g->scrc = st_crc32(g, sizeof *g - 4u);
+}
+UI_SMALL static void songs_take(const songs_rec_t *g)   /* boot: before the sections are read */
+{
+    uint32_t k;
+    if (g->smagic != SONGS_MAGIC || g->scrc != st_crc32(g, sizeof *g - 4u) || g->cur >= SONG_N)
+        return;
+#if FELUCCA_ARRANGER
+    for (k = 1; k < SONG_N; k++)
+        if (arr_valid(&g->arr[k - 1u], 15u))
+            arr_bank[k] = g->arr[k - 1u];
+    arr_bank[0] = arrangement;                      /* (song 1's: the settings') */
+    song_cur = g->cur;
+    if (song_cur)
+        arrangement = arr_bank[song_cur];
+#else
+    song_cur = g->cur;
+#endif
+    (void)k;
+    songs_saved = *g;
+}
 #define PERSIST_SIZE_V22 __builtin_offsetof(persist_t, lights)   /* the settings as 2.2 wrote them (no lights) */
 _Static_assert(sizeof(persist_t) == PERSIST_SIZE_V22 + 4u, "lights: the last word, no padding before it");
 #if FELUCCA_ARRANGER
@@ -861,9 +919,11 @@ UI_SMALL static void persist_boot(void)                    /* before settings_in
 #endif
             persist_saved = p;
             {   /* 2.7: the theme and the favourites, in the side record of the same copy (gfx.c, storage.c st_side) */
-                side_rec_t r;
-                if (st_side_load(OBJ_SETTINGS, &r, sizeof r) == 0)
-                    side_take(&r);
+                side2_t r;
+                if (st_side_load(OBJ_SETTINGS, &r, sizeof r) == 0) {
+                    side_take(&r.s);
+                    songs_take(&r.g);                   /* (MOSS v2) the song that is on, before its sections */
+                }
             }
         } else if (n == (int)(8u + sizeof(panel_t)) && p.magic == 0x50455231u) {   /* "PER1": palette, panel */
             const uint32_t *w = (const uint32_t *)&p;
@@ -885,7 +945,7 @@ UI_SMALL static void persist_boot(void)                    /* before settings_in
             if (!proj_ok(&proj_slot[i])) {
                 proj_fetch(i);
             } else {
-                int n = st_load(OBJ_PROJECT0 + i, &proj_tmp, sizeof proj_tmp);
+                int n = st_load(SEC_OBJ(i), &proj_tmp, sizeof proj_tmp);
                 if (n != (int)sizeof proj_slot[i] || memcmp(&proj_tmp.v6, &proj_slot[i], sizeof proj_slot[i]))
                     sec_dirty |= (uint8_t)(1u << i);
             }
@@ -987,7 +1047,8 @@ UI_SMALL static int settings_write(const persist_t *p)
     midi_part_fill(mp);
     /* the third part only when it is not the default: without, the object is exactly 2.5's (2.5 reads it whole, SYN
      * kits included; with it, it takes the object for one without them). 2.7: the theme in the side record */
-    side_fill(&side_out);
+    side_fill(&side_out.s);
+    songs_fill(&side_out.g);                           /* (MOSS v2) */
     st_side = &side_out;
     st_side_len = sizeof side_out;
     rc = st_save3(OBJ_SETTINGS, p, sizeof *p, &dsu, sizeof dsu, mp, midi_part_default(mp) ? 0u : sizeof mp);
@@ -997,6 +1058,7 @@ UI_SMALL static int settings_write(const persist_t *p)
     dsu_dirty = 0;
     fav_dirty = 0;
     memcpy(midi_saved, mp, sizeof midi_saved);
+    songs_saved = side_out.g;
     return 0;
 }
 static void dsu_boot(void)                          /* the SYN kits (and the MIDI part) from the settings object, else */
@@ -1031,7 +1093,7 @@ UI_SMALL static void persist_fill(persist_t *p)              /* the settings as 
     p->panel = panel;
     p->lights = lights_word();
 #if FELUCCA_ARRANGER
-    p->arrangement = arrangement;
+    p->arrangement = song_cur ? arr_bank[0] : arrangement;   /* (MOSS v2) the settings keep song 1's order */
 #endif
 }
 
@@ -1045,7 +1107,10 @@ UI_SMALL static void settings_save(void)
     {
         uint8_t mp[MIDI_PART];
         midi_part_fill(mp);
-        if (!memcmp(&p, &persist_saved, sizeof p) && !memcmp(mp, midi_saved, sizeof mp) && !fav_dirty)
+        songs_rec_t g;
+        songs_fill(&g);
+        if (!memcmp(&p, &persist_saved, sizeof p) && !memcmp(mp, midi_saved, sizeof mp) && !fav_dirty &&
+            !memcmp(&g, &songs_saved, sizeof g))
             return;                                /* unchanged: no erase cycle */
     }
     if (settings_write(&p) == 0)
@@ -1117,7 +1182,7 @@ UI_SMALL static uint32_t project_restore(uint32_t slot, const void *raw, uint32_
     if (song.playing || transport_req)
         return 3;
     if (slot < 4u && !n) {
-        if (!flash_ok || st_save(OBJ_PROJECT0 + slot, raw, 0))
+        if (!flash_ok || st_save(SEC_OBJ(slot), raw, 0))
             return 4;
         memset(&proj_slot[slot], 0, sizeof proj_slot[slot]);
         sec_dirty &= (uint8_t)~(1u << slot);
@@ -1129,7 +1194,7 @@ UI_SMALL static uint32_t project_restore(uint32_t slot, const void *raw, uint32_
         project_apply(&autosave_buf);
         return 0;
     }
-    if (!flash_ok || st_save(OBJ_PROJECT0 + slot, &autosave_buf, sizeof autosave_buf))
+    if (!flash_ok || st_save(SEC_OBJ(slot), &autosave_buf, sizeof autosave_buf))
         return 4;
     memcpy(&proj_slot[slot], &autosave_buf, sizeof proj_slot[slot]);
     sec_dirty &= (uint8_t)~(1u << slot);
@@ -1178,13 +1243,68 @@ UI_SMALL static void section_load(uint32_t s)                    /* stopped: the
             pat_cur[k] = (int8_t)s;                     /* (MOSS v2) */
     }
 }
+/* (MOSS v2) SONG SLOTS: song n (0..2) on. Stopped only. The song on now is written first (its live sections and
+ * order), then n's sections and order are read; the loop becomes n's first section (an empty song: the loop stays,
+ * to store into it). rc 0 done, 1 playing, 2 flash error (nothing changed) */
+static void sections_write(void);
+UI_SMALL static int song_switch(uint32_t n)
+{
+    uint32_t i, k;
+    if (n >= SONG_N || n == song_cur)
+        return 0;
+    if (song.playing || transport_req == 1u || transport_req == 3u)   /* (a STOP asked for: fine, stopped) */
+        return 1;
+#if FELUCCA_ARRANGER
+    if (arrangement_clock.running || srec)
+        return 1;
+#endif
+    sections_write();
+    if (sec_dirty)
+        return 2;
+    fm1_irq_off();
+#if FELUCCA_ARRANGER
+    arr_bank[song_cur] = arrangement;
+    chain_n = 0;
+    live_req = -1;
+    memset((void *)pat_req, 0, sizeof pat_req);
+    for (k = 0; k < NTRK; k++)
+        pat_cur[k] = -1;
+#endif
+    song_cur = (uint8_t)n;
+#if FELUCCA_ARRANGER
+    arrangement = arr_bank[n];
+    if (!arr_valid(&arrangement, 15u))
+        arr_defaults(&arrangement);
+#endif
+    live_sec = -1;
+    fm1_irq_on();
+#if FELUCCA_FLASH
+    for (i = 0; i < 4u; i++)
+        if (flash_ok)
+            proj_fetch(i);
+        else
+            proj_slot[i].magic = 0;
+#else
+    for (i = 0; i < 4u; i++)
+        proj_slot[i].magic = 0;
+#endif
+    for (i = 0; i < 4u; i++)
+        if (proj_ok(&proj_slot[i])) {
+            section_load(i);
+            break;
+        }
+    song_dirty = 1;                                     /* (which song is on: with the settings, when quiet) */
+    (void)k;
+    ui.force = 1;
+    return 0;
+}
 UI_SMALL static void sections_write(void)                        /* the dirty sections and song into flash */
 {
     uint32_t i;
 #if FELUCCA_FLASH
     if (flash_ok)
         for (i = 0; i < 4u; i++)
-            if (((sec_dirty >> i) & 1u) && st_save(OBJ_PROJECT0 + i, &proj_slot[i], sizeof proj_slot[i]) == 0)
+            if (((sec_dirty >> i) & 1u) && st_save(SEC_OBJ(i), &proj_slot[i], sizeof proj_slot[i]) == 0)
                 sec_dirty &= (uint8_t)~(1u << i);       /* (a failed write stays dirty: tried again later) */
     if (!flash_ok)
 #endif

@@ -64,6 +64,9 @@ static uint32_t arrangement_ready(void) { return 3; }
 static void arrangement_apply(uint32_t s) { (void)s; }
 static uint32_t section_bars(uint32_t s) { return s == 1u ? 2u : 1u; }   /* (B: two bars) */
 static void track_pattern_apply(uint32_t k, uint32_t s) { (void)k; (void)s; }   /* (MOSS v2) */
+static int song_sw_n;
+static uint8_t song_cur;
+static int song_switch(uint32_t n) { song_sw_n++; song_cur = (uint8_t)n; return 0; }   /* (MOSS v2) */
 static void song_backup(void) {}
 static void song_restore(void) {}
 static uint32_t sec_stores, sec_loads;

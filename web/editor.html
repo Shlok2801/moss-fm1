@@ -2457,6 +2457,10 @@ function backupObjects(file) {
 /* the project format of a backup object ("FUN6" .. as stored, low byte first: 6 ..), 0 not a project */
 const bkProjFormat = (d) => (d && d.length >= 4 && d[1] === 0x4E && d[2] === 0x55 && d[3] === 0x46 ? d[0] - 0x30 : 0);
 /* the newest project format a device reads, from its INFO: 2.6 (71 parameters) 6, 2.4 .. 2.5 (61) 5, older 4 */
+/* (MOSS v2) USR3: its flash holds songs 2 and 3 on MOSS, never a sample */
+const SLOT_RETIRED = 2;
+const slotOff = (k, info) => k === SLOT_RETIRED &&
+  /MOSS/.test(((info || (typeof dev !== "undefined" && dev ? dev.info : null)) || {}).version || "");
 const bkDevFormat = (info) => (/MOSS/.test(info.version || "") ? 29 /* "FUNM" */ : info.pcount >= 71 ? 6 : info.pcount >= 61 ? 5 : 4);
 /* "SLOOP 2.6" -> true when at least maj.min.patch */
 const bkFwAtLeast = (v, want) => {
@@ -2502,6 +2506,7 @@ async function backupRestore(rq, file, progress = () => {}) {
   }
   for (const id of BK.SAMPLES) {
     if (!m.has(id)) continue;
+    if (slotOff(id - 32, info)) continue;              /* (MOSS v2: USR3 holds songs there) */
     const d = m.get(id), k = id - 32;
     if (!d.length) {
       const e = parse[CMD.SMP_ERASE](await rq(req.smpErase(k), { timeout: 2500, retries: 0 }));
@@ -2958,7 +2963,7 @@ function makeMockDevice(opt = {}) {
     /* SLOOP 2.6: GLO > MIDI, each synth track's channel (OFF, 1..16) and the other channels (SEL / OFF) */
     ...[1, 2, 3].map((k) => E("CH" + k, ["OFF", ...Array.from({ length: 16 }, (_, i) => String(i + 1))], k)), E("OTHER", ["SEL", "OFF"], 0),
     /* GLO > TEXTURE (2.6): the bed under the mix */
-    E("SRC", ["OFF", "VINYL", "TAPE", "RAIN", "WIND", "RADIO", "ROOM", "USR1", "USR2", "USR3", "USR4"], 0), D("LEVEL", F.PCT, 0, 127, 64),
+    E("SRC", ["OFF", "VINYL", "TAPE", "RAIN", "WIND", "RADIO", "ROOM", "USR1", "USR2", "--", "USR4"], 0), D("LEVEL", F.PCT, 0, 127, 64),
     D("TONE", F.FILT, -64, 63, 0), D("MOVE", F.PCT, 0, 127, 40),
     E("RATE", ["1BAR", "2BAR", "4BAR", "8BAR", "16BAR"], 2), E("WHEN", ["PLAY", "ALWAYS"], 0), E("DUCK", NONOFF, 0),
     D("BEND", F.SEMI, 1, 12, 2),                    /* GLO > MIDI 2 (2.6): the pitch bend's range */
@@ -2969,7 +2974,7 @@ function makeMockDevice(opt = {}) {
     D("FADE", F.INT, 0, 15, 0),                      /* GLO > MASTER 2 (2.7.2): the punch-in FX fade (punch.c) */
   ];
   /* the drum track's P_E0: its kit (drums.c DRUM_KIT_NAMES; 5 = 808, the power-on kit) */
-  const KIT = E("KIT", ["ACOUSTIC", "DEEP", "TIGHT", "BRIGHT", "DUST", "808", "909", "606", "80S", "VINTAGE", "TRAP", "DRILL", "BOOMBAP", "LO-FI", "PHONK", "HOUSE", "D.HOUSE", "TECHNO", "MINIMAL", "ELECTRO", "DISCO", "GARAGE", "JUNGLE", "DUBSTEP", "DEMBOW", "AMAPIANO", "AFRO", "LATIN", "TRIBAL", "SYNTHWV", "CHIP", "ARCADE", "GLITCH", "INDUSTR", "HYPER", "AMBIENT", "JAZZ", "USR1", "USR2", "USR3", "USR4", "USR3+4", "SYN1", "SYN2", "SYN3", "SYN4"], 0);
+  const KIT = E("KIT", ["ACOUSTIC", "DEEP", "TIGHT", "BRIGHT", "DUST", "808", "909", "606", "80S", "VINTAGE", "TRAP", "DRILL", "BOOMBAP", "LO-FI", "PHONK", "HOUSE", "D.HOUSE", "TECHNO", "MINIMAL", "ELECTRO", "DISCO", "GARAGE", "JUNGLE", "DUBSTEP", "DEMBOW", "AMAPIANO", "AFRO", "LATIN", "TRIBAL", "SYNTHWV", "CHIP", "ARCADE", "GLITCH", "INDUSTR", "HYPER", "AMBIENT", "JAZZ", "USR1", "USR2", "--", "USR4", "USR4+", "SYN1", "SYN2", "SYN3", "SYN4", "MOSS", "DUB", "MICRO", "FOREST"], 0);
   /* a GM note -> its drum lane (drums.c LANE_OF_GM: 35..81) */
   const LANE_OF_GM = [1, 0, 7, 2, 3, 8, 9, 4, 9, 6, 9, 5, 10, 10, 11, 10, 12, 11, 12, 13, 11, 15, 11, 13, 12, 14, 14, 14, 14, 14,
     14, 14, 15, 15, 13, 13, 15, 15, 13, 13, 7, 7, 7, 14, 14, 15, 15];
@@ -3031,7 +3036,7 @@ function makeMockDevice(opt = {}) {
         D("CRSH", F.PCT, 0, 127, 0), D("SWP", F.PCT, 0, 127, 0), D("VIB", F.PCT, 0, 127, 0), E("ARP", ["OFF", "OCT", "MAJ", "MIN"], 0), D("TONE", F.PCT, 0, 127, 127)],
       presets: [P("GAME LEAD", [0, 0, 32, 0, 0, 20, 0, 127], [0, 60, 90, 30], 1), P("GB BASS", [1, 1, 0, 0, 0, 0, 0, 90], [0, 50, 70, 20], 1),
         P("8BIT ARP", [2, 0, 96, 0, 0, 0, 2, 110], [0, 60, 80, 40], 0)] },
-    { name: "SAMPLE", titles: ["SET", "TONE"], edit: [E("SET", ["PIANO", "BASS", "VIBES", "HORNS", "STRGS", "FLUTE", "SCRCH", "PERC", "USR1", "USR2", "USR3", "USR4"], 0), D("TUNE", F.SEMI, -24, 24, 0), D("BITS", F.INT, 0, 127, 0),
+    { name: "SAMPLE", titles: ["SET", "TONE"], edit: [E("SET", ["PIANO", "BASS", "VIBES", "HORNS", "STRGS", "FLUTE", "SCRCH", "PERC", "USR1", "USR2", "--", "USR4"], 0), D("TUNE", F.SEMI, -24, 24, 0), D("BITS", F.INT, 0, 127, 0),
         E("LOOP", NONOFF, 1), D("CUT", F.INT, 0, 127, 127), NONE, D("DRV", F.PCT, 0, 127, 0), NONE],
       presets: [P("DUSTY PNO", [0, 0, 20, 1, 104, 0, 14, 0], [0, 127, 127, 52], 0), P("UP BASS", [1, 0, 0, 1, 118, 0, 12, 0], [0, 127, 127, 26], 1),
         P("VIBES", [2, 0, 0, 1, 127, 0, 0, 0], [0, 127, 127, 72], 0), P("HORN STAB", [3, 0, 0, 1, 120, 0, 20, 0], [0, 127, 127, 22], 0),
@@ -3055,7 +3060,7 @@ function makeMockDevice(opt = {}) {
         E("PERC", ["OFF", "2ND", "3RD", "2SOFT", "3SOFT", "2SLOW", "3SLOW"], 0), D("CLICK", F.PCT, 0, 127, 40), D("DRV", F.PCT, 0, 127, 0), E("ROTR", ["OFF", "SLOW", "FAST"], 1)],
       presets: [P("SOUL ORGAN", [3, 0, 0, 0, 0, 25, 10, 1], [0, 64, 127, 40], 0), P("GOSPEL", [6, 0, 0, 0, 1, 60, 40, 2], [0, 64, 127, 45], 0),
         P("JAZZ ORGAN", [4, 0, 0, 0, 2, 50, 8, 1], [0, 64, 127, 40], 0), P("DIRTY B3", [5, 0, 0, 0, 0, 60, 90, 2], [0, 64, 127, 40], 0)] },
-    { name: "GRAIN", titles: ["GRAN", "SPRY"], edit: [E("SRC", ["PIANO", "BASS", "VIBES", "HORNS", "STRGS", "FLUTE", "SCRCH", "PERC", "USR1", "USR2", "USR3", "USR4"], 0),
+    { name: "GRAIN", titles: ["GRAN", "SPRY"], edit: [E("SRC", ["PIANO", "BASS", "VIBES", "HORNS", "STRGS", "FLUTE", "SCRCH", "PERC", "USR1", "USR2", "--", "USR4"], 0),
         D("POS", F.PCT, 0, 127, 32), D("SIZE", F.PCT, 0, 127, 80), D("DENS", F.PCT, 0, 127, 80),
         D("PTCH", F.SEMI, -24, 24, 0), D("SPRD", F.PCT, 0, 127, 30), D("RAND", F.PCT, 0, 127, 10), D("TONE", F.PCT, 0, 127, 127)],
       presets: [P("LOFI CLOUD", [0, 45, 95, 85, 0, 35, 12, 80], [70, 90, 120, 90], 0), P("VIBE HAZE", [2, 30, 100, 90, 0, 25, 10, 90], [50, 100, 120, 95], 0),
@@ -7798,12 +7803,13 @@ function renderSamples() {
   if (!dev || !dev.smp) { box.replaceChildren(); return; }
   const P = smpPage, n = dev.smp.nslots;
   if (P.slot >= n) P.slot = 0;
+  if (slotOff(P.slot)) P.slot = 0;                    /* (MOSS v2) */
   if (!P.ui || P.ui.lang !== lang || P.ui.n !== n) {
     const u = P.ui = { lang, n };
     const step = (k, title, ...kids) => el("section", { class: "kstep" }, el("h3", {}, el("span", { class: "num", text: String(k) }), title), ...kids);
     /* 1: the slots */
     u.slots = el("div", { class: "dest slots4", role: "radiogroup", "aria-label": t("smpStep1") }, ...Array.from({ length: n }, (_, k) => {
-      const b = el("button", { type: "button", role: "radio", "data-k": k, onclick: () => { P.slot = k; renderSamples(); } },
+      const b = el("button", { type: "button", role: "radio", "data-k": k, disabled: slotOff(k), onclick: () => { if (slotOff(k)) return; P.slot = k; renderSamples(); } },
         el("b", { text: `USR${k + 1}` }), el("span", { class: "now" }), el("progress", { max: 1, value: 0 }), el("span", { class: "cap" }));
       return b;
     }));
@@ -8070,7 +8076,7 @@ function renderKits() {
     u.name = el("input", { type: "text", class: "name", maxlength: 8, spellcheck: "false", placeholder: "NAME",
       oninput: () => { const v = u.name.value.toUpperCase().replace(/[^\x20-\x7E]/g, "").slice(0, 8); if (v !== u.name.value) u.name.value = v; kitDraft.name = v; kitButtons(); } });
     /* where the kit goes: one slot (about 7 s), or USR3+4 (about 15 s, the big kit) */
-    u.dest = el("div", { class: "dest", role: "radiogroup", "aria-label": t("kitStep2") }, ...[KIT_PAIR, 0, 1, 2, 3].map((d) => el("button", {
+    u.dest = el("div", { class: "dest", role: "radiogroup", "aria-label": t("kitStep2") }, ...[KIT_PAIR, 0, 1, 2, 3].filter((d) => !slotOff(d) && !(d === KIT_PAIR && slotOff(SLOT_RETIRED))).map((d) => el("button", {
       type: "button", role: "radio", "data-d": d, class: d === KIT_PAIR ? "big" : null, onclick: () => { kitDraft.slot = d; renderKits(); } },
       el("b", { text: kitDest(d) }), el("span", { class: "cap", text: d === KIT_PAIR ? t("kitCapBig") : t("kitCapOne") }), el("span", { class: "now" }))));
     u.destNote = el("p", { class: "destnote" });
@@ -8141,6 +8147,7 @@ function renderKits() {
   const u = kitUi;
   if (document.activeElement !== u.name) u.name.value = kitDraft.name;
   if (!kitHas4() && ok && kitDraft.slot >= 3) kitDraft.slot = 2;   /* (a firmware without USR4) */
+  if (slotOff(SLOT_RETIRED) && (kitDraft.slot === KIT_PAIR || kitDraft.slot === SLOT_RETIRED)) kitDraft.slot = 3;   /* (MOSS v2: USR4) */
   for (const b of u.dest.children) {
     const d = +b.dataset.d, sl = kitSlots(d).map((k) => ok && dev.smp.slots[k]);
     b.setAttribute("aria-checked", d === kitDraft.slot ? "true" : "false");
@@ -8575,7 +8582,7 @@ function chopUI() {
   u.selRow = el("div", { class: "head selrow" }, u.selName, el("label", {}, u.keep, " " + t("chopKeep")),
     el("span", { text: t("chopLen") }), u.len, u.lenTxt, u.selPlay, u.full);
   u.fit = el("button", { onclick: chopFitAll }, t("chopFit"));
-  u.send = [0, 1, 2, 3].map((k) => el("button", { ic: "symbol_upload", onclick: () => chopSend(k) }, `USR${k + 1}`));
+  u.send = [0, 1, 2, 3].filter((k) => !slotOff(k)).map((k) => el("button", { ic: "symbol_upload", onclick: () => chopSend(k) }, `USR${k + 1}`));
   const region = () => {                             /* first..last marker when there are two, else all */
     const m = CH.marks;
     return m.length >= 2 ? [m[0], m[m.length - 1]] : [m[0] || 0, CH.x.length];

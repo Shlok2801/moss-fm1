@@ -18,7 +18,7 @@
  *   SAVE  keys 1..4 play section A..D (on the next bar; two or more tapped while SAVE stays held: a chain of
  *         them, looped, each for its pattern's bars), 5..8 store the loop into A..D, 13 loop / song,
  *         9..12 (MOSS v2) the selected track's own pattern A..D (on the next bar), 14 SONG REC (the order you
- *         play becomes the song), 16 the song page
+ *         play becomes the song), 15 (MOSS v2) the next of the 3 songs (tapped twice, stopped), 16 the song page
  * The keys' part runs in the audio ISR (seq.c layer_now: no lag, no lost press); the SEQ, SEL and
  * GLO keys come to the UI through seq.c lk_q. HOLD: REC held clears the track, SAVE held saves the
  * project (a ring fills; let go before and nothing happens). */
@@ -27,6 +27,10 @@ static const char *const LAYER_NAME[LY_COUNT] = {"", "punch", "erase", "roll", "
 static void section_store(uint32_t s);                  /* project.c */
 static void section_load(uint32_t s);
 static uint8_t sec_armed;                               /* store over a used section: the key again within 3 s */
+static uint8_t song_cur;                                /* (MOSS v2) project.c: the song on (0..2) */
+static int song_switch(uint32_t n);
+static uint8_t song_armed;                              /* SAVE + key 15: the next song, the key again within 3 s */
+static uint32_t song_armed_ms;
 /* (MOSS v2) PATTERNS PER TRACK: track k to its pattern of section s (A..D). Playing: on the next bar (asked again
  * before it: cancelled), OCT- held: at once; stopped: at once. Not while the song plays */
 UI_SMALL static void pattern_ask(uint32_t k, uint32_t s)
@@ -453,6 +457,27 @@ UI_SMALL static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
                 arrangement_enabled = 0;
                 srec = 1;
                 ui_message(live_sec < 0 ? "PICK A PART" : "REC: NEXT BAR");
+            }
+        } else if (w == 14) {                           /* (MOSS v2) SONG SLOTS: the next song, asked twice */
+            uint32_t nx = (song_cur + 1u) % 3u;
+            char sb[8] = "SONG 1";
+            sb[5] = (char)('1' + nx);
+            if (song.playing || arrangement_clock.running) {
+                ui_message("STOP FIRST");
+            } else if (!(song_armed && fm1_ms - song_armed_ms < 3000u)) {
+                song_armed = 1;
+                song_armed_ms = fm1_ms;
+                ui_say("AGAIN: ", sb);
+            } else {
+                int rc;
+                song_armed = 0;
+                rc = song_switch(nx);
+                if (rc == 2)
+                    ui_message("SAVE ERROR");
+                else if (rc)
+                    ui_message("STOP FIRST");
+                else
+                    ui_say("ON ", sb);
             }
         } else if (w == 15) {
             studio_open(SC_SONG);
@@ -1083,6 +1108,10 @@ UI_SMALL static void layer_screen_draw(void)
         tl[13].bg = srec == 2u ? TE_RED : TE_G1;
         tl[13].fg = srec == 2u ? C_BLACK : TE_RED;
         tl[13].top = srec == 1u ? TE_RED : 0;
+        str_cpy(tl[14].lab, "song 1", 8);              /* (MOSS v2) the song on; tapped twice: the next */
+        tl[14].lab[5] = (char)('1' + song_cur % 3u);
+        tl[14].bg = song_armed && fm1_ms - song_armed_ms < 3000u ? TE_RED : TE_G2;
+        tl[14].fg = song_armed && fm1_ms - song_armed_ms < 3000u ? C_BLACK : C_WHITE;
         str_cpy(tl[15].lab, "chain", 8);
         tl[15].bg = TE_G1;
         tl[15].fg = TE_G4;

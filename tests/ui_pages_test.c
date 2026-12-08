@@ -64,6 +64,9 @@ static uint32_t arrangement_ready(void) { return 3; }
 static void arrangement_apply(uint32_t s) { (void)s; }
 static uint32_t section_bars(uint32_t s) { return s == 1u ? 2u : 1u; }   /* (B: two bars) */
 static void track_pattern_apply(uint32_t k, uint32_t s) { if (k < NTRK) pat_cur[k] = (int8_t)(s & 3u); }   /* (MOSS v2) */
+static int song_sw_n;
+static uint8_t song_cur;
+static int song_switch(uint32_t n) { song_sw_n++; song_cur = (uint8_t)n; return 0; }   /* (MOSS v2) */
 static void song_backup(void) {}
 static void song_restore(void) {}
 static uint32_t sec_stores, sec_loads;
@@ -588,6 +591,15 @@ int main(int argc, char **argv)
                                 "(MOSS v2) SAVE + key 10, stopped: the selected track's pattern B at once");
     ui.force = 1; frame(); ppm("layer-song-patterns");
     pat_cur[song.sel % NTRK] = -1;
+    {   /* (MOSS v2) SONG SLOTS: SAVE + 15 once arms (red), twice switches to the next song */
+        int n0 = song_sw_n;
+        key(key_of_white(14));
+        check(song_sw_n == n0 && song_armed, "(MOSS v2) SAVE + key 15 once: the next song armed, nothing switched");
+        ui.force = 1; frame(); ppm("layer-song-songs");
+        key(key_of_white(14));
+        check(song_sw_n == n0 + 1 && song_cur == 1u && !song_armed, "(MOSS v2) SAVE + key 15 twice: song 2 on");
+        song_cur = 0;
+    }
     song.playing = 1; clk_beat = 1; clk_pos = 0;
     key(key_of_white(8)); check(pat_req[song.sel % NTRK] == 1u, "(MOSS v2) SAVE + key 9, playing: pattern A on the next bar");
     pat_req[song.sel % NTRK] = 0;
