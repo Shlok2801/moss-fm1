@@ -44,7 +44,7 @@ typedef struct {
     uint16_t c[5];
 } palette_t;
 static const palette_t PALETTES[] = {
-    {"GREEN", {RGB(0, 40, 12), RGB(0, 84, 30), RGB(16, 140, 54), RGB(56, 200, 92), RGB(120, 255, 146)}},
+    {"GREEN", {RGB(0, 50, 22), RGB(10, 100, 44), RGB(30, 165, 76), RGB(80, 225, 115), RGB(160, 255, 175)}},   /* (MOSS: brighter) */
     {"AMBER", {RGB(60, 26, 0), RGB(110, 50, 0), RGB(170, 82, 0), RGB(225, 120, 8), RGB(255, 166, 40)}},
     {"CYAN", {RGB(0, 30, 50), RGB(0, 62, 96), RGB(16, 112, 160), RGB(56, 172, 222), RGB(140, 222, 255)}},
     {"RED", {RGB(52, 8, 8), RGB(100, 18, 14), RGB(170, 36, 26), RGB(226, 64, 48), RGB(255, 112, 92)}},
@@ -79,12 +79,13 @@ _Static_assert(sizeof(theme_t) == 40u, "theme layout (the editor's Theme page wr
 static theme_t theme;                            /* the theme there is (theme_valid: project.c theme_check passed) */
 static uint8_t theme_valid, theme_on;
 /* the tracks' colours: full, two thirds, one third (the built-in ones as they always were) */
-static const uint16_t TE_COL_DEF[4] = {RGB(40, 124, 255), RGB(30, 204, 112), RGB(255, 198, 24), RGB(255, 98, 26)};
-static const uint16_t TE_MID_DEF[4] = {RGB(26, 82, 170), RGB(20, 136, 76), RGB(170, 132, 16), RGB(170, 66, 18)};
-static const uint16_t TE_DIM_DEF[4] = {RGB(14, 40, 86), RGB(10, 66, 38), RGB(86, 66, 8), RGB(86, 32, 8)};
-static uint16_t TE_COL[4] = {RGB(40, 124, 255), RGB(30, 204, 112), RGB(255, 198, 24), RGB(255, 98, 26)};
-static uint16_t TE_MID[4] = {RGB(26, 82, 170), RGB(20, 136, 76), RGB(170, 132, 16), RGB(170, 66, 18)};
-static uint16_t TE_DIM[4] = {RGB(14, 40, 86), RGB(10, 66, 38), RGB(86, 66, 8), RGB(86, 32, 8)};
+/* (MOSS) the tracks: 1 teal, 2 lavender, 3 amber, the drums moss green (the colour the drum screens wear) */
+static const uint16_t TE_COL_DEF[4] = {RGB(20, 190, 220), RGB(160, 130, 255), RGB(255, 196, 40), RGB(110, 235, 70)};
+static const uint16_t TE_MID_DEF[4] = {RGB(13, 126, 146), RGB(106, 86, 170), RGB(170, 130, 26), RGB(73, 156, 46)};
+static const uint16_t TE_DIM_DEF[4] = {RGB(6, 63, 73), RGB(53, 43, 85), RGB(85, 65, 13), RGB(36, 78, 23)};
+static uint16_t TE_COL[4] = {RGB(20, 190, 220), RGB(160, 130, 255), RGB(255, 196, 40), RGB(110, 235, 70)};
+static uint16_t TE_MID[4] = {RGB(13, 126, 146), RGB(106, 86, 170), RGB(170, 130, 26), RGB(73, 156, 46)};
+static uint16_t TE_DIM[4] = {RGB(6, 63, 73), RGB(53, 43, 85), RGB(85, 65, 13), RGB(36, 78, 23)};
 static uint16_t rgb565_scale(uint32_t c, uint32_t num, uint32_t den)
 {
     uint32_t r = ((c >> 11) & 31u) * num / den, g = ((c >> 5) & 63u) * num / den, b = (c & 31u) * num / den;
@@ -141,8 +142,9 @@ static int theme_shown(void) { return theme_on && theme_valid; }
 /* (2.7) the greys of the TE-style pages (tiles, empty steps, labels, secondary text) are drawn for black: on a theme's
  * background, each the same share of the way from it toward white (a dark one) or black (a light one). On black: as
  * ever. te_gray() does it for any grey */
-static const uint16_t TE_G_DEF[4] = {RGB(26, 26, 30), RGB(54, 54, 60), RGB(118, 118, 126), RGB(196, 196, 204)};
-static uint16_t te_g[4] = {RGB(26, 26, 30), RGB(54, 54, 60), RGB(118, 118, 126), RGB(196, 196, 204)};
+/* (MOSS) the greys lean green */
+static const uint16_t TE_G_DEF[4] = {RGB(20, 30, 24), RGB(46, 64, 52), RGB(106, 132, 114), RGB(188, 210, 194)};
+static uint16_t te_g[4] = {RGB(20, 30, 24), RGB(46, 64, 52), RGB(106, 132, 114), RGB(188, 210, 194)};
 #define TE_G1 te_g[0]                    /* tiles */
 #define TE_G2 te_g[1]                    /* empty steps, dial tracks */
 #define TE_G3 te_g[2]                    /* labels */

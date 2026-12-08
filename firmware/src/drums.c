@@ -109,6 +109,10 @@ static int8_t drum_tune[DRUM_LANES], drum_dec[DRUM_LANES];
 #define DRUM_SEND_MAX 15
 static uint8_t drum_sdly[DRUM_LANES] = {15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15},
                drum_srev[DRUM_LANES] = {15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15};
+/* MOSS v1: each sound's own swing, 0 = FOLLOW (the drum track's SWG, as in SLOOP), 1 .. DRUM_SWG_MAX = its own,
+ * straight .. the most (seq.c drum_lane_swing) */
+#define DRUM_SWG_MAX 15
+static uint8_t drum_sswg[DRUM_LANES];
 static const uint8_t DK_SMP[4] = {47, 60, 74, 87};   /* a sample's DECAY -4 .. -1: -60 dB in 60, 120, 250, 500 ms */
 #define DRUM_CLICK(n) ((n) == 76u || (n) == 77u)    /* (the click's wood block: no lane, never tuned) */
 static uint32_t lane_of_note(uint32_t note);

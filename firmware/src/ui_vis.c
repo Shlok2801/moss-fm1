@@ -373,7 +373,7 @@ static void vis_spectrum(void)
 }
 static uint16_t vis_heat(uint32_t v)               /* 0..255: black, blue, green, yellow, white */
 {
-    static const uint16_t ST[5] = {RGB(0, 0, 0), RGB(40, 124, 255), RGB(30, 204, 112), RGB(255, 198, 24), RGB(255, 255, 255)};
+    static const uint16_t ST[5] = {RGB(0, 0, 0), RGB(20, 190, 220), RGB(160, 130, 255), RGB(255, 196, 40), RGB(255, 255, 255)};   /* (MOSS colours) */
     static const uint8_t AT[5] = {0, 77, 140, 204, 255};
     uint32_t k;
     v = (v + ((v * v) >> 8)) >> 1;                  /* (quiet parts a little darker: about v^1.4) */

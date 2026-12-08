@@ -210,7 +210,8 @@ UI_SMALL static void fm1_main(void)
 #endif
     settings_init();
     lcd_init();
-    sloop_splash();                                     /* the SLOOP logo (splash.c) */
+    lcd_fill(0, 0, 240, 240, C_BLACK);                  /* (MOSS) the screen dark; the animation plays below */
+    moss_splash_frame(0u, 24u);
     if (felucca_dbg.magic != DBG_MAGIC) {
         memset(&felucca_dbg, 0, sizeof felucca_dbg);
         felucca_dbg.magic = DBG_MAGIC;
@@ -250,7 +251,15 @@ UI_SMALL static void fm1_main(void)
         panel_setup();                        /* OCT- + OCT+ held at power-on */
         settings_save();
     }
-    fm1_delay_ms(900);                                  /* (the logo stays a moment) */
+    {                                                   /* (MOSS) the boot animation, in the wait the logo had */
+        uint32_t f;
+        for (f = 1; f < 24u; f++) {
+            moss_splash_frame(f, 24u);
+            fm1_wdt_feed();
+            fm1_delay_ms(25);                           /* (with the drawing: about 1 s in all) */
+        }
+        fm1_delay_ms(500);                              /* the last frame stays a moment */
+    }
     lcd_fill(0, 0, 240, 240, C_BLACK);
 
     healthy_since = fm1_ms;

@@ -24,7 +24,8 @@
 #ifndef UI_SMALL                 /* (2.7) compiled for size: not the audio path (gfx.c UI_SMALL); the host tests: nothing */
 #define UI_SMALL
 #endif
-#define PROJ_MAGIC 0x46554E36u                 /* "FUN6": format 5 + the 2.6 parameters, nudge and condition in a byte */
+#define PROJ_MAGIC 0x46554E4Du                 /* "FUNM" (MOSS v1): format 6 + moss[24], each drum sound's sends and swing */
+#define PROJ_MAGIC_V6 0x46554E36u              /* "FUN6": format 5 + the 2.6 parameters, nudge and condition in a byte */
 #define PROJ_MAGIC_V5 0x46554E35u              /* "FUN5": format 4 + per-step nudge, parameter locks, fill conditions (SLOOP 2.4) */
 #define PROJ_MAGIC_V4 0x46554E34u              /* "FUN4": four tracks, P_COUNT parameters each, 10-byte steps; read only */
 #define PROJ_MAGIC_V3 0x46554E33u              /* "FUN3": SLOOP 1.x; read only */
@@ -62,8 +63,18 @@ typedef struct {
     int16_t g[PROJ_NG];
     uint8_t sel, drdly, rsv[2];                /* the selected track; 2.5: G_DRDLY */
     proj_trk_t t[NTRK];
+    uint8_t moss[24];                          /* (MOSS v1) 0..15: each drum sound's delay cut | reverb cut << 4 (0 = the
+                                                * kit's send in full, as SLOOP); 16..23: its swing, a nibble each (0 FOLLOW).
+                                                * All zero = a project from SLOOP, as it sounded there */
     uint32_t sum;
 } project_t;
+typedef struct {                               /* format 6 (SLOOP 2.6 .. 2.8), read only: format M without moss[] */
+    uint32_t magic, size;
+    int16_t g[PROJ_NG];
+    uint8_t sel, drdly, rsv[2];
+    proj_trk_t t[NTRK];
+    uint32_t sum;
+} project_v6_t;
 static int16_t pt_get(const proj_trk_t *t, uint32_t id)   /* p[id] of a stored track */
 {
     return id < PROJ_NC6 ? t->p[id] : id < P_E0 ? (int16_t)t->x[id - PROJ_NC6] : t->e[(id - P_E0) & 7u];
@@ -149,7 +160,8 @@ typedef struct {                               /* format 1 (until 0.5 beta), rea
 } project_v1_t;
 _Static_assert(sizeof(project_v2_t) == 2552u && sizeof(project_v1_t) == 688u && sizeof(project_v3_t) == 2584u &&
                sizeof(project_v4_t) == 3112u && sizeof(project_v5_t) == 3840u, "formats 1 / 2 / 3 / 4 / 5 as they were stored");
-_Static_assert(sizeof(project_t) <= 3840u, "format 6 fits one flash object (storage.c ST_PAYLOAD_MAX)");
+_Static_assert(sizeof(project_v6_t) == 3816u && sizeof(project_t) == 3840u,
+               "format M = format 6 + 24 bytes: exactly one flash object (storage.c ST_PAYLOAD_MAX)");
 project_t proj_slot[4] __attribute__((section(".noinit")));
 
 UI_SMALL static uint32_t proj_hash(const void *p, uint32_t n)   /* FNV-1a over n bytes */
@@ -376,14 +388,28 @@ UI_SMALL static int proj_from_v1(project_t *q, const project_v1_t *v1, int n)
     return 1;
 }
 
-/* n bytes of a stored project (any format) -> slot q as format 5; 0 = not a project */
+/* (MOSS) format 6 -> M: as stored, moss[] all zero (each drum sound's sends in full, its swing FOLLOW) */
+UI_SMALL static int proj_from_v6(project_t *q, const project_v6_t *v6, int n)
+{
+    if (n != (int)sizeof *v6 || v6->magic != PROJ_MAGIC_V6 || v6->size != sizeof *v6 ||
+        v6->sum != proj_hash(v6, sizeof *v6 - 4u))
+        return 0;
+    memset(q, 0, sizeof *q);
+    memcpy(q, v6, __builtin_offsetof(project_v6_t, sum));
+    q->magic = PROJ_MAGIC;
+    q->size = sizeof *q;
+    q->sum = proj_sum(q);
+    return 1;
+}
+
+/* n bytes of a stored project (any format) -> slot q as format M; 0 = not a project */
 UI_SMALL static int proj_import(project_t *q, const void *b, int n)
 {
     if (n == (int)sizeof *q && proj_ok((const project_t *)b)) {
         memcpy(q, b, sizeof *q);
         return 1;
     }
-    return proj_from_v5(q, (const project_v5_t *)b, n) || proj_from_v4(q, (const project_v4_t *)b, n) ||
+    return proj_from_v6(q, (const project_v6_t *)b, n) || proj_from_v5(q, (const project_v5_t *)b, n) || proj_from_v4(q, (const project_v4_t *)b, n) ||
            proj_from_v3(q, (const project_v3_t *)b, n) ||
            proj_from_v2(q, (const project_v2_t *)b, n) || proj_from_v1(q, (const project_v1_t *)b, n);
 }
@@ -442,6 +468,10 @@ UI_SMALL static void drum_tw_put(project_t *p)
     for (l = 0; l < 7u; l++)
         p->t[TRK_DRUM].e[l + 1u] = (int16_t)w[l];
     p->g[G_SAVE] = (int16_t)(DRUM_TW_MARK | drum_tw_sum(p->t[TRK_DRUM].e));
+    for (l = 0; l < DRUM_LANES; l++) {               /* (MOSS) the sends and swings, zero = as SLOOP */
+        p->moss[l] = (uint8_t)((DRUM_SEND_MAX - drum_sdly[l]) | (DRUM_SEND_MAX - drum_srev[l]) << 4);
+        p->moss[16u + l / 2u] |= (uint8_t)((drum_sswg[l] & 15u) << (4u * (l & 1u)));
+    }
 }
 static void drum_tw_get(const project_t *p)
 {
@@ -454,6 +484,9 @@ static void drum_tw_get(const project_t *p)
                 v |= 1u << b;
         drum_tune[l] = (int8_t)((int32_t)((v & 15u) ^ 8u) - 8);
         drum_dec[l] = (int8_t)((int32_t)(((v >> 4) & 7u) ^ 4u) - 4);
+        drum_sdly[l] = (uint8_t)(DRUM_SEND_MAX - (p->moss[l] & 15u));   /* (MOSS) */
+        drum_srev[l] = (uint8_t)(DRUM_SEND_MAX - (p->moss[l] >> 4));
+        drum_sswg[l] = (uint8_t)((p->moss[16u + l / 2u] >> (4u * (l & 1u))) & 15u);
     }
 }
 

@@ -131,8 +131,9 @@ int main(void)
                  P_CHORD + 1 == P_TFLT && P_TFLT + 1 == P_STRUM && P_STRUM + 1 == P_VLEAD && P_VLEAD + 1 == P_ITYPE &&
                  P_LPOL + 1 == P_E0 && P_E0 == 63 && P_COUNT == PROJ_NP_V5 + 10u && PROJ_NP_V5 == PROJ_NP_V4 + 3u &&
                  PROJ_NP_V4 == PROJ_NP_V3 + 1u && P_SLDEPTH + 1 == P_CHORD);
-    bad += check("format 6 fits one flash object (3816 of 3840 bytes); 4 slots fit .noinit (with panel, settings, dbg, bootguard)",
-                 sizeof(project_t) <= 3840u && 4u * sizeof(project_t) <= 0x3D50u - 256u && sizeof(project_t) == 3816u);
+    bad += check("format M (MOSS) fills one flash object (3840 bytes, format 6's 3816 + 24); 4 slots fit .noinit (with panel, settings, dbg, bootguard)",
+                 sizeof(project_t) <= 3840u && 4u * sizeof(project_t) <= 0x3D50u - 256u && sizeof(project_t) == 3840u &&
+                 sizeof(project_v6_t) == 3816u);
     {   /* every 2.6 parameter's range fits its byte */
         uint32_t k, fits = 1;
         for (k = P_ITYPE; k < P_E0; k++) fits &= TP[k].min >= 0 && TP[k].max <= 255;
@@ -314,6 +315,22 @@ int main(void)
                  pt_get(&q2.t[1], P_ITYPE) == 4 && pt_get(&q2.t[1], P_IMIX) == 90 && pt_get(&q2.t[TRK_DRUM], P_ITYPE) == 2 &&
                  pt_get(&q2.t[0], P_LSYNC) == 5 && pt_get(&q2.t[0], P_ESYNC) == 1 && pt_get(&q2.t[0], P_FTYPE) == 2);
 
+    {   /* (MOSS) a FUN6 image (SLOOP 2.6 .. 2.8, as stored) -> FUNM: everything as stored, moss[] zero: each drum
+         * sound's sends in full and its swing FOLLOW; a FUN6 with a bad checksum refused */
+        static project_v6_t v6;
+        memcpy(&v6, &q, __builtin_offsetof(project_v6_t, sum));
+        v6.magic = PROJ_MAGIC_V6;
+        v6.size = sizeof v6;
+        v6.sum = proj_hash(&v6, sizeof v6 - 4u);
+        memset(&q2, 0xA5, sizeof q2);
+        ok = proj_import(&q2, &v6, (int)sizeof v6) && proj_ok(&q2) && q2.magic == PROJ_MAGIC &&
+             !memcmp(&q2.g, &q.g, __builtin_offsetof(project_v6_t, sum) - __builtin_offsetof(project_v6_t, g));
+        for (i = 0; i < 24u; i++) ok &= q2.moss[i] == 0;
+        bad += check("FUN6 -> FUNM (MOSS): as stored, the drum sounds' sends in full, swing FOLLOW", ok);
+        v6.t[2].step[1].lvl ^= 1u;
+        bad += check("FUN6 with a bad checksum: refused", !proj_import(&q2, &v6, (int)sizeof v6));
+    }
+
     /* damaged / wrong size */
     v2.t[1].p[3]++;
     memcpy(&buf, &v2, sizeof v2);
@@ -366,10 +383,22 @@ int main(void)
     step_fill_set(TDRUM, 63, FC_FILL);
     trk[2].p[P_ITYPE] = 7, trk[2].p[P_IA] = 11, trk[2].p[P_IMIX] = 77, TDRUM->p[P_ITYPE] = 4;   /* 2.6 */
     trk[0].p[P_LSYNC] = 6, trk[0].p[P_LTRIG] = 1, trk[0].p[P_LPOL] = 1, trk[0].p[P_ESYNC] = 1, trk[0].p[P_FTYPE] = 1;
+    for (i = 0; i < DRUM_LANES; i++)                /* (MOSS) each drum sound's sends and swing */
+        drum_sdly[i] = (uint8_t)(i % 16u), drum_srev[i] = (uint8_t)(15u - i), drum_sswg[i] = (uint8_t)((i * 7u) % 16u);
     proj_capture(&q);
     host_tracks_init();
     song.g[G_DRDLY] = 0;
+    for (i = 0; i < DRUM_LANES; i++)
+        drum_sdly[i] = 15, drum_srev[i] = 15, drum_sswg[i] = 0;
     proj_apply(&q, 1);
+    {
+        uint32_t m = 1;
+        for (i = 0; i < DRUM_LANES; i++)
+            m &= drum_sdly[i] == i % 16u && drum_srev[i] == 15u - i && drum_sswg[i] == (i * 7u) % 16u;
+        bad += check("(MOSS) capture -> apply: each drum sound's delay and reverb share and swing", m);
+        for (i = 0; i < DRUM_LANES; i++)
+            drum_sdly[i] = 15, drum_srev[i] = 15, drum_sswg[i] = 0;
+    }
     ok = q.drdly == 77 && song.g[G_DRDLY] == 77 && trk[2].p[P_SLEN] == 7 && trk[1].step[2].n == 2 && trk[1].step[2].lvl == 0x0D && song.g[G_DUST] == 33 &&
          dstep_has(&TDRUM->dstep[9], 4) && dstep_lvl(&TDRUM->dstep[9], 4) == LV_SOFT && dstep_rat(&TDRUM->dstep[9], 4) == 1u &&
          trk[1].micro[2] == -20 && TDRUM->micro[9] == 12 && trk[1].micro[3] == 0 &&
