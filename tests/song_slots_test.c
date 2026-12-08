@@ -3,7 +3,6 @@
  * sections A..D and song order; song 1's in SLOOP's place, songs 2 and 3's where the USR3 sample slot was. A switch
  * writes the song that was on, reads the other; which song is on survives a power cycle; songs never touch USR1,
  * USR2 or USR4; USR3 never reads them as a sample. Exit status: failed checks. */
-#include "../firmware/hal/fm1_flash_id.h"   /* (FL_JEDEC_OK, which the harness does not pull in) */
 #include "editor_host.c"
 static int fails;
 static void check(int c, const char *what) { printf("song_slots: %-84s %s\n", what, c ? "ok" : "FAIL"); fails += !c; }
