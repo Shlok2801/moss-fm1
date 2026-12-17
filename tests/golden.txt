@@ -75,7 +75,7 @@ preset/SAMPLE/03_HORN_STAB 0d33f604c5efaecd
 preset/SAMPLE/04_STRING_STB 0a1c2033626c42bd
 preset/SAMPLE/05_LOFI_FLUTE 875cacc0c7e14e85
 preset/SAMPLE/06_SCRATCH e273141b29f87f90
-preset/SAMPLE/07_GM_KIT ccb7d54e9f18defb
+preset/SAMPLE/07_-- 57813d9f7de7ec71
 preset/SAMPLE/08_DUSTY_PNO 67c5e77cd56f324b
 preset/SAMPLE/09_LOFI_KEYS 309b7375feee6a3a
 preset/SAMPLE/10_DEEP_BASS a13a28636d17aeb0
@@ -161,7 +161,7 @@ preset/NOISE/07_RISER 2f998600041970eb
 preset/NOISE/08_NZ_SNARE 2b234bbe1c868c6c
 preset/NOISE/09_BITCRUSH f370a5d34807afbc
 preset/NOISE/10_RADIO 34a0abd39bdabed7
-drums/gm_kit 51ef07025d5d8f29
+drums/gm_kit 7410cc1990f8cce6
 mode/ANALOG/POLY d293ec26631dfae0
 mode/ANALOG/MONO 18ee6950d997f284
 mode/ANALOG/LEGATO 7ec96f14879328dc
@@ -186,7 +186,7 @@ sends/DIGITAL/delay c13ca497feace3c8
 sends/DIGITAL/reverb e7300b18533ad0f2
 sends/DIGITAL/all c5ac0e9084b3c54e
 sends/DIGITAL/dist 1c055b97ac0e23ac
-song/4track_mix 98532af20f7b4d31
+song/4track_mix 07fdfbe672b39d72
 slicer/gate/ANALOG_DARK_STR 254a2e23a4e028bd
 slicer/stut/DIGITAL_RHODES bd7cf0fa9a98ce22
-slicer/song_gate_stut 63b91e6114945bd0
+slicer/song_gate_stut 76849c24a2005be6

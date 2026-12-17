@@ -264,6 +264,8 @@ int main(void)
         for (k = 0; k < 3u; k++) {
             uint32_t kit = 0, kk;
             double z0, zu, zd, t0, ts, tl;
+            if (k == 1u && !SMP_HAS_PERC)
+                continue;                               /* (MOSS v3: no GM sample kit, its kits play synthesised ones) */
             for (kk = 0; kk < DRUM_KITS; kk++) if (!strcmp(DRUM_KIT_NAMES[kk], KN[k])) kit = kk;
             TDRUM->p[P_E0] = (int16_t)kit;
             hit_win = k == 1u ? 3528u : 22050u;

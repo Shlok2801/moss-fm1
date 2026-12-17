@@ -698,7 +698,11 @@ async function editorV5() {
   /* the kit: the drum track's P_E0 */
   await rq(E.req.track(3));
   const kit = E.parse[C.DESC](await rq(E.req.desc(0, info.pe0)));
-  const dk = (/DRUM_KIT_NAMES\[\] = \{([^}]*)\}/.exec(dc) || [])[1] || "";
+  /* (MOSS v3) two lists in drums.c: with the GM sample set (SMP_HAS_PERC 1) the first, without it the second */
+  const smpH = join(HERE, "../build/gen/felucca_samples.h");
+  const noPerc = existsSync(smpH) && /#define SMP_HAS_PERC 0/.test(readFileSync(smpH, "utf8"));
+  const dks = [...dc.matchAll(/DRUM_KIT_NAMES\[\] = \{([^}]*)\}/g)].map((m) => m[1]);
+  const dk = (noPerc ? dks[dks.length - 1] : dks[0]) || "";
   const gen = join(HERE, "../build/gen/felucca_drumkits.h");
   const dsList = existsSync(gen) ? ((/#define DS_KIT_NAME_LIST (.*)/.exec(readFileSync(gen, "utf8")) || [])[1] || "") : null;
   const mossList = existsSync(gen) ? ((/#define DS_MOSS_NAME_LIST (.*)/.exec(readFileSync(gen, "utf8")) || [])[1] || "") : "";   /* (MOSS v2) */

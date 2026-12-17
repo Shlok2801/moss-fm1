@@ -173,6 +173,14 @@ int main(void)
     TDRUM->p[P_E0] = 0;                                  /* ACOUSTIC: the GM sample set */
     quiet();
     drum_on(38, 110);
+#if !SMP_HAS_PERC
+    {   /* (MOSS v3) no GM sample set: kit 0 plays the JAZZ synthesised kit */
+        uint32_t i, syn = 0;
+        for (i = 0; i < NDRUM; i++) syn += drums.v[i].active && drums.synth[i];
+        check(syn == 1u && run_peak(40) > 2000 && !strcmp(DRUM_KIT_NAMES[0], "JAZZ"), "(MOSS v3) kit 0: JAZZ, synthesised, sounds");
+    }
+    if (0)
+#endif
     {
         uint32_t i, gm = 0;
         for (i = 0; i < NDRUM; i++) gm += drums.v[i].active && !drums.synth[i] && drums.v[i].s[4] < DZ_USR;

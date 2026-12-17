@@ -28,9 +28,15 @@
 #define DRUM_MOSS (DRUM_SYN + DSU_N)             /* (MOSS v2) the MOSS kits (gen_drumkits.py MOSS_KITS): after SYN4,
                                                  * so every kit number saved before stays */
 #define DRUM_KITS (DRUM_MOSS + DS_NMOSS)
+#if SMP_HAS_PERC
 static const char *const DRUM_KIT_NAMES[] = {"ACOUSTIC", "DEEP", "TIGHT", "BRIGHT", "DUST", DS_KIT_NAME_LIST,
                                              "USR1", "USR2", "--", "USR4", "USR4+",
                                              "SYN1", "SYN2", "SYN3", "SYN4", DS_MOSS_NAME_LIST};
+#else   /* (MOSS v3) the GM sample kit is left out (ACID mode's room): kits 0..4 play these synthesised kits */
+static const char *const DRUM_KIT_NAMES[] = {"JAZZ", "D.HOUSE", "MINIMAL", "TECHNO", "LO-FI", DS_KIT_NAME_LIST,
+                                             "USR1", "USR2", "--", "USR4", "USR4+",
+                                             "SYN1", "SYN2", "SYN3", "SYN4", DS_MOSS_NAME_LIST};
+#endif
 static const char *const DRUM_KIT_STYLES[] = {"STUDIO", "SOFT", "PUNCHY", "BRIGHT", "DUSTY", DS_KIT_STYLE_LIST,
                                               "YOUR KIT", "YOUR KIT", "YOUR KIT", "YOUR KIT", "BIG KIT",
                                               "YOUR SYNTH", "YOUR SYNTH", "YOUR SYNTH", "YOUR SYNTH", DS_MOSS_STYLE_LIST};
@@ -354,6 +360,14 @@ static void drum_on(uint32_t note, uint32_t vel)
         drum_synth_on(note, vel, kit, DS_KITS[kit - DRUM_SAMPLED].s, DS_KITS[kit - DRUM_SAMPLED].crush, 1);
         return;
     }
+#if !SMP_HAS_PERC
+    if (zid < 0) {                                  /* (MOSS v3) no GM sample kit: JAZZ, D.HOUSE, MINIMAL, TECHNO, LO-FI */
+        static const uint8_t GM_FALLBACK[DRUM_SAMPLED] = {31, 11, 13, 12, 8};
+        const dkit_t *f = &DS_KITS[GM_FALLBACK[kit % DRUM_SAMPLED]];
+        drum_synth_on(note, vel, kit, f->s, f->crush, 1);
+        return;
+    }
+#endif
     if (zid < 0) {                                  /* the GM sample kit */
         if (si < 0)
             return;
