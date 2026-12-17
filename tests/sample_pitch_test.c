@@ -183,6 +183,10 @@ int main(void)
     for (k = 0; k < 2u; k++) {
         const engine_t *en = ENGINES[EN[k]];
         for (pi = 0; pi < en->npresets; pi++) {
+            if (!strcmp(SMP_ALL_NAMES[(uint32_t)en->presets[pi].e[0] % SMP_NALL], "--")) {   /* (MOSS v3) its set left out */
+                printf("pitch: %-6s %-14s its sample set is left out of MOSS, not tested\n", en->name, en->presets[pi].name);
+                continue;
+            }
             double r60 = render(EN[k], pi, 60, l0), r72 = render(EN[k], pi, 72, l1), sh = shift(l0, l1), r;
             uint32_t bad = 0, first = 0, tested = 0, run = 0, runs = 0;   /* runs: two wrong steps in a row (one alone:
                                                          * a grain cloud's spectrum can fool the estimate once) */
