@@ -1188,6 +1188,13 @@ static void mix_block(int32_t *out, uint32_t n)
         thr_dly = (q & 2u) ? (thr_dly + 1928 > 32767 ? 32767 : thr_dly + 1928) : (thr_dly > 1928 ? thr_dly - 1928 : 0);
     }
     events_block(n);
+#if MOSS_ACID
+    if (acid_on) {                                      /* X0X's parts in place of MOSS's tracks; MOSS's effects after */
+        acid_tempo((uint32_t)song.g[G_BPM] * 10u);
+        acid_render(mix_l, mix_r, acc[0].sd, acc[0].sr, n);
+        goto acid_mixed;
+    }
+#endif
     duck_block(n * (uint32_t)song.g[G_BPM]);
     c1 = cpu1_on() ? units_split() : 0;                 /* core 1's units this block */
     if (c1) {
@@ -1217,6 +1224,9 @@ static void mix_block(int32_t *out, uint32_t n)
     }
     texture_mix(mix_l, mix_r, n);                       /* GLO > TEXTURE (2.6): the bed, dry; after both cores' units
                                                          * (what it adds does not depend on them: the same sum) */
+#if MOSS_ACID
+acid_mixed:
+#endif
     punch_freeze_feed(acc[0].sr, mix_l, mix_r, n);     /* punch-in FREEZE: the whole dry mix into the held reverb */
     fx_buses(acc[0].sc, acc[0].sd, acc[0].sr, wet_l, wet_r, n);
     for (i = 0; i < n; i++) {

@@ -87,6 +87,15 @@ run "after Felucca 1.4 / 1.5: INSERT, filter TYPE, ENV SYNC, LFO 2, drum mutes, 
 
 $CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/ui_pages_test" tests/ui_pages_test.c -lm
 run "live UI: pages, layers (punch, steps, erase, roll, key, mix), holds, drums, REC, fuzz" "$OUT/ui_pages_test" "$OUT"
+# (MOSS v3) ACID mode: X0X's units built as on the device (their own objects, no fused multiply-add)
+mkdir -p "$OUT/acid"
+for u in acid_engine bass303 drum909 drum808 pattern sequencer tb3po; do
+    ${CC%% *} -O2 -ffp-contract=off -w -Ibuild/gen -Ifirmware/src -Ifirmware/src/acid -c firmware/src/acid/$u.c -o "$OUT/acid/$u.o" || fail=1
+done
+$CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/src/acid -o "$OUT/acid_render" tests/acid_render.c "$OUT"/acid/*.o -lm
+run "ACID engine: the demo groove, the 303 line, both cores, levels, cost" "$OUT/acid_render"
+$CC -O2 -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -o "$OUT/acid_ui_test" tests/acid_ui_test.c "$OUT"/acid/*.o -lm -lpthread
+run "ACID mode on the panel: menu, parts, steps, 303 hold, patterns, mixer, TB-3PO, keys, fuzz" "$OUT/acid_ui_test" "$OUT"
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value
 # silently): the UI fuzz, the sequencer, the projects and a minute of random live use, with UBSan
 UBSAN="${CC_UB:-cc} -O1 -w -fsanitize=integer-divide-by-zero -fno-sanitize-recover=integer-divide-by-zero -Ibuild/gen -Ifirmware/src -Ifirmware/hal"

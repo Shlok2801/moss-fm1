@@ -17,6 +17,7 @@
 #include "libc.c"
 #include "lcd.c"
 #include "gfx.c"
+#define MOSS_ACID 1          /* (MOSS v3) ACID mode built in (core.h) */
 #include "core.h"
 #include "cpu1.h"           /* the second core's job API (defined in cpu1.c; the host tests have their own) */
 #include "engines.c"
@@ -69,6 +70,7 @@
 #include "ui_layers.c"       /* hold a function button: what the keys and knobs do (TE style) */
 #include "ui_menu.c"
 #include "ui_input.c"
+#include "ui_acid.c"          /* (MOSS v3) ACID mode: its screen, keys and knobs */
 #ifndef FELUCCA_FLASH
 #define FELUCCA_FLASH 1          /* flash driver + storage.c */
 #endif

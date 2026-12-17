@@ -1052,6 +1052,10 @@ static uint8_t vis_on, vis_shown_last, vis_name_t;
 static uint8_t perf_on, perf_shown_last, perf_brk, perf_dt;   /* (MOSS) PERFORM (ui_layers.c): on, drawn last frame,
                                                                * BREAK on, the drum target (0 the kit, 1..16 a sound) */
 static int perf_shown(void);
+#if MOSS_ACID
+static void acid_input(uint32_t pressed, uint32_t home), acid_draw(void), acid_mode_set(int on);   /* (MOSS v3) ui_acid.c */
+static uint8_t acid_shown_last;
+#endif
 static void perf_draw(void);   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
 UI_SMALL static void ui_draw(void)
 {
@@ -1079,6 +1083,21 @@ UI_SMALL static void ui_draw(void)
         if (!ui.msg_t)
             ui_message("ERASED");
     }
+#if MOSS_ACID
+    if (acid_on && !ui.menu) {                          /* (MOSS v3) ACID mode's screen */
+        acid_draw();
+        ui_timers();
+        ui.force = 0;
+        return;
+    }
+    if (acid_on)
+        acid_shown_last = 0;                            /* (the menu over it: drawn whole again after) */
+    if (acid_shown_last && !acid_on) {                  /* back from it */
+        acid_shown_last = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.force = 1;
+    }
+#endif
     if (!ui.menu && (ui.layer != LY_PLAY || ui.hold_kind)) {   /* a layer held / a hold to confirm */
         if (ui.hold_kind)
             hold_screen_draw();

@@ -169,6 +169,7 @@ static volatile uint8_t kb_grid;
  * events of lk_q, ui_layers.c perf_key), down and up */
 #define KB_PERF (LY_COUNT + 1u)
 static volatile uint8_t kb_perf;
+#define KB_ACID (LY_COUNT + 2u)  /* (MOSS v3) ACID mode's keys (ui_acid.c) */
 /* the keys of the layers the UI handles (steps, key, mix): key k down / up, in order */
 #define LKQ 16u
 static volatile uint16_t lk_q[LKQ];
@@ -2241,6 +2242,15 @@ static void key_down(uint32_t k)
     kb_kind[k] = KS_NONE;
     kb_trk[k] = (uint8_t)sel;
     kb_n[k] = 0;
+#if MOSS_ACID
+    if (acid_on && layer != LY_FX) {                  /* (MOSS v3) ACID mode: every key is ui_acid.c's (FX held: the
+                                                       * punch-in effects, over the acid as over MOSS) */
+        kb_kind[k] = KS_UI;
+        kb_nt[k][0] = (uint8_t)KB_ACID;
+        lk_push(KB_ACID, k, 1);
+        return;
+    }
+#endif
     switch (layer) {
     case LY_FX: {                                     /* FX held: the keys pick a punch-in effect (white and black) */
         int32_t fx = punch_fx_of_key(k);
@@ -3376,6 +3386,11 @@ static void clkout_block(uint32_t n)
 static void events_block(uint32_t n)
 {
     uint32_t i, pr, adv;
+#if MOSS_ACID
+    if (acid_on && transport_req != 2u)             /* (MOSS v3) ACID mode: MOSS's sequencer stays stopped (a MIDI
+                                                     * START too); the keys still come in, to ui_acid.c */
+        transport_req = song.playing ? 2u : 0u;
+#endif
     if (mo_any && !song.g[G_MIDI]) {            /* MIDI = KEYS again: end what the sequencer had sent */
         seq_out_all_off();
         mo_any = 0;

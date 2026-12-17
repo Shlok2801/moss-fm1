@@ -1160,6 +1160,12 @@ UI_SMALL static void ui_input(void)
             menu_input(pressed);
         return;
     }
+#if MOSS_ACID
+    if (acid_on) {                                      /* (MOSS v3) ACID mode: its own keys and knobs (ui_acid.c) */
+        acid_input(pressed, home);
+        return;
+    }
+#endif
     if (!on_notes_page() && !on_drum_page())
         ui.sheet = 0;                                   /* (2.7.2: the sheet is the NOTES page's and the grid's) */
     layered = layers_input(notes, &pressed, home);

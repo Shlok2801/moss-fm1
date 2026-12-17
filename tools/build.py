@@ -38,6 +38,11 @@ LOADER_LOAD = 0x01C0A800
 LOADER_NAME = b"usb_hid_ota.bin"    # the file name the SPL looks for
 DOCKER_IMAGE = os.environ.get("JIELI_DOCKER_IMAGE", "debian:bookworm-slim")
 CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-function"]
+# (MOSS v3) ACID mode: X0X's DSP and sequencer, their own units, as X0X builds them: the AC79's single-precision
+# FPU (the SDK's flags; no fused multiply-add, so the host tests compute the same samples) at -O2. MOSS (felucca.c,
+# no FPU) calls them only with whole numbers (firmware/src/acid/acid.h)
+ACID_FPU = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
+ACID_UNITS = ["acid_engine.c", "bass303.c", "drum909.c", "drum808.c", "pattern.c", "sequencer.c", "tb3po.c"]
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -193,9 +198,13 @@ def build_app():
            ("cc", "-c", FW / "hal" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
            ("cc", "-c", FW / "hal" / "fm1_cpu1.S", "-o", OUT / "fm1_cpu1.o"),
            ("cc", *flags, "-c", FW / "src" / "felucca.c", "-o", OUT / "felucca.o"))
+    acid = [f if f != "-Os" else "-O2" for f in flags] + ACID_FPU + ["-Ifirmware/src/acid"]
+    (OUT / "acid").mkdir(parents=True, exist_ok=True)
+    acid_objs = [OUT / "acid" / (u[:-2] + ".o") for u in ACID_UNITS]
+    tc_all(*[("cc", *acid, "-c", FW / "src" / "acid" / u, "-o", o) for u, o in zip(ACID_UNITS, acid_objs)])
     elf = OUT / "felucca.elf"
     tc("pi32v2/bin/ld", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
-       OUT / "fm1_cpu1.o", OUT / "felucca.o", "-o", elf)
+       OUT / "fm1_cpu1.o", OUT / "felucca.o", *acid_objs, "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "c1text.bin"):
         (OUT / sect).unlink(missing_ok=True)
     *_, syms, dis, rt = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
@@ -298,7 +307,7 @@ def mmio_check():
             break
         regs |= more
     errors = []
-    for f in sorted([*(FW / "src").glob("*.[ch]"), *(FW / "loader").glob("*.c")]):
+    for f in sorted([*(FW / "src").rglob("*.[ch]"), *(FW / "loader").glob("*.c")]):
         for no, ln in enumerate(strip(f.read_text()).splitlines(), 1):
             where = f"{f.relative_to(FW)}:{no}"
             for rx, what in ((MMIO_LIT, "register/window address"), (MMIO_CAST, "volatile pointer cast"),

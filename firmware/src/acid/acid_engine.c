@@ -401,6 +401,8 @@ void acid_gen(int b)
     tb3po_generate(x);
     mut_rng[b & 1] = 0;
 }
+void acid_regen(int b) { tb3po_generate(bp(b, seq.ppat[TRK_BASS0 + (b & 1)])); }   /* the same seed, the knobs' new
+                                                   * values: TB-3PO's knobs heard as they turn */
 void acid_mutate(int b) { tb3po_mutate(bp(b, seq.ppat[TRK_BASS0 + (b & 1)]), &mut_rng[b & 1]); }
 int acid_gen_get(int b, int k)
 {

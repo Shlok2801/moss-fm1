@@ -229,6 +229,9 @@ UI_SMALL static void fm1_main(void)
     fm1_adc_init();
     panel_init();
     felucca_init();
+#if MOSS_ACID
+    acid_init();                                        /* (MOSS v3) ACID mode's parts and its first pattern */
+#endif
     cpu1_boot();                                        /* the second core: at power-on, before the audio and the
                                                          * timers (X0X: started later it never reaches its entry);
                                                          * if it does not answer, SLOOP runs on one core (cpu1.c) */

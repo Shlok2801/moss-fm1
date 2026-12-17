@@ -402,6 +402,15 @@ static int trk_silent(const track_t *t)
     uint32_t i = (uint32_t)(t - trk);
     return t->p[P_MUTE] || (song.solo && !((song.solo >> i) & 1u));
 }
+/* (MOSS v3) ACID mode (firmware/src/acid, ui_acid.c): X0X's 909, 808 and two 303s in place of MOSS's tracks. Only
+ * the firmware (felucca.c) has it; the host tests build without (MOSS_ACID 0, acid_on stays 0) */
+#ifndef MOSS_ACID
+#define MOSS_ACID 0
+#endif
+#if MOSS_ACID
+#include "acid/acid.h"
+#endif
+static volatile uint8_t acid_on;  /* ACID mode: the render is X0X's, the keys and knobs ui_acid.c's */
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")   /* slot store before the index update */
 static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIMER5 ISR in main.c) */
 /* Two early failed boots -> USB recovery; recovery reset -> mask-ROM UBOOT. */
