@@ -47,9 +47,9 @@ TR = 22050                                   # stored sample rate
 CC0_SETS = [("PIANO", "piano"), ("BASS", "oneshot"), ("VIBES", "oneshot"), ("HORNS", "oneshot"),
             ("STRGS", "oneshot"), ("FLUTE", "sus"), ("SCRCH", "oneshot"), ("KIT", "kit")]
 # (MOSS v3) sets left out of the firmware, for the ACID mode's room (the X0X 909, 808 and 303s): their set numbers
-# stay (a project or preset that used one still loads) and play the BASS set's zones under the name "--"
-DROPPED = [n.strip() for n in os.environ.get("MOSS_DROP_SETS", "PIANO,VIBES,HORNS,STRGS,FLUTE").split(",") if n.strip()]
-ALIAS = "BASS"
+# stay (a project or preset that used one still loads) and play the SCRCH set's zones under the name "--"
+DROPPED = [n.strip() for n in os.environ.get("MOSS_DROP_SETS", "PIANO,BASS,VIBES,HORNS,STRGS,FLUTE").split(",") if n.strip()]
+ALIAS = "SCRCH"
 MEASURED_TUNING = ()                         # sets recorded off A440 (measured near the named note)
 
 # the preset of each set: name, {SET (filled in), TUNE, BITS, LOOP (filled in), CUT, -, DRV, -}, env, mono,
