@@ -90,10 +90,11 @@ static int s_drum(void *x, int kit, int v, float vel)
         drum808_trigger(&d808, v, vel >= 0.999f ? 1.0f : vel * (D8_VEL_NORMAL / (88.0f / 127.0f)));
     return 1;
 }
+static volatile uint8_t hold_acc, hold_slide;    /* (MOSS) PERFORM's ACCENT / SLIDE keys held: every note so */
 static void s_bon(void *x, int p, int note, int acc, int sl)
 {
     (void)x;
-    bass303_note_on(&b303[p & 1], note, acc, sl);
+    bass303_note_on(&b303[p & 1], note, acc || hold_acc, sl || hold_slide);
 }
 static void s_boff(void *x, int p)
 {
@@ -207,23 +208,67 @@ void acid_render(int32_t *l, int32_t *r, int32_t *dly, int32_t *rev, uint32_t n)
 }
 
 /* ---------------------------------------------------------------- set up --- */
+/* (MOSS) the grooves: the drum parts of patterns 1..8, played as they are (no step editing in ACID mode). Rows:
+ * kit (0 909, 1 808), sound (or -1: the kit's accent row), 16 steps 'x' */
+typedef struct { int8_t kit, v; char s[17]; } grow_t;
+static const char *const GROOVE_NAME[ACID_NGROOVES] = {"CLASSIC", "MINIMAL", "HATS", "ELECTRO", "CHICAGO", "BROKEN",
+                                                       "BREAK", "ROLLING"};
+static const grow_t G0[] = {{0, DR_BD, "x...x...x...x..."}, {0, DR_CP, "....x.......x..."}, {0, DR_CH, "x...x...x...x..."},
+                            {0, DR_OH, "..x...x...x...x."}, {0, -1, "x...x...x...x..."}, {-1, 0, ""}};
+static const grow_t G1[] = {{0, DR_BD, "x...x...x...x..."}, {0, DR_OH, "..x...x...x...x."}, {0, DR_RS, "...x.....x....x."},
+                            {0, -1, "x.......x......."}, {-1, 0, ""}};
+static const grow_t G2[] = {{0, DR_BD, "x...x...x...x..."}, {0, DR_CH, "xxxxxxxxxxxxxxxx"}, {0, DR_CP, "....x.......x..."},
+                            {0, -1, "..x...x...x...x."}, {-1, 0, ""}};
+static const grow_t G3[] = {{1, D8_BD, "x.....x...x....."}, {1, D8_CP, "....x.......x..."}, {1, D8_CH, "x.x.x.x.x.x.x.x."},
+                            {1, D8_CB, ".......x......x."}, {1, -1, "x...........x..."}, {-1, 0, ""}};
+static const grow_t G4[] = {{0, DR_BD, "x...x...x...x..."}, {0, DR_CH, "x.x.x.x.x.x.x.x."}, {1, D8_CB, "..x..x....x..x.."},
+                            {1, D8_CP, "....x.......x..."}, {0, -1, "x...x...x...x..."}, {-1, 0, ""}};
+static const grow_t G5[] = {{0, DR_BD, "x..x......x....."}, {0, DR_SD, "....x.......x..."}, {0, DR_CH, "xxxxxxxxxxxxxxxx"},
+                            {0, DR_OH, "......x........."}, {0, -1, "x...x...x...x..."}, {-1, 0, ""}};
+static const grow_t G6[] = {{0, DR_CH, "x.x.x.x.x.x.x.x."}, {0, DR_CP, "....x.......x..."}, {0, DR_RD, "x...x...x...x..."},
+                            {-1, 0, ""}};
+static const grow_t G7[] = {{0, DR_BD, "x...x...x...x..."}, {0, DR_LT, "......x.......x."}, {0, DR_MT, "...x.......x...."},
+                            {0, DR_OH, "..x...x...x...x."}, {0, DR_RD, "x.x.x.x.x.x.x.x."}, {0, -1, "x...x...x...x..."},
+                            {-1, 0, ""}};
+static const grow_t *const GROOVES[ACID_NGROOVES] = {G0, G1, G2, G3, G4, G5, G6, G7};
+const char *acid_groove_name(int g) { return GROOVE_NAME[(unsigned)g % ACID_NGROOVES]; }
+
 static void demo_pattern(void)
 {
-    /* pattern 1: a starting groove, so PLAY makes acid at once. 909: kick on the beats, clap on 2 and 4, closed hat
-     * on the off-beats, open hat on the last; 303 A: a TB-3PO line (its seed fixed) */
-    pattern_t *p = &pats[0];
-    int s;
-    for (s = 0; s < 16; s += 4)
-        sm_set(p->drum[0].hit[DR_BD], s);
-    sm_set(p->drum[0].hit[DR_CP], 4);
-    sm_set(p->drum[0].hit[DR_CP], 12);
-    for (s = 2; s < 16; s += 4)
-        sm_set(p->drum[0].hit[s == 14 ? DR_OH : DR_CH], s);
-    sm_set(p->drum[0].accent, 0);
-    sm_set(p->drum[0].accent, 8);
-    p->bass[0].gen.seed = 0xB5CDu;
-    tb3po_generate(&p->bass[0]);
-    p->swing = 20;
+    /* the grooves in patterns 1..8 (drums); pattern 1's 303s: two TB-3PO lines (seeds fixed), B an octave up and
+     * sparser */
+    int g, s, k;
+    for (g = 0; g < ACID_NGROOVES; g++) {
+        pattern_t *p = &pats[g];
+        const grow_t *r;
+        for (k = 0; k < NKIT; k++) {                /* (pattern_init's rate kept) */
+            int v, w;
+            for (w = 0; w < NSW; w++) {
+                for (v = 0; v < NDRUM; v++)
+                    p->drum[k].hit[v][w] = 0;
+                p->drum[k].accent[w] = 0;
+            }
+            p->drum[k].len = 16;
+        }
+        for (r = GROOVES[g]; r->kit >= 0; r++)
+            for (s = 0; s < 16; s++)
+                if (r->s[s] == 'x')
+                    sm_set(r->v < 0 ? p->drum[r->kit].accent : p->drum[r->kit].hit[r->v], s);
+        p->swing = 20;
+    }
+    pats[0].bass[0].gen.seed = 0xB5CDu;
+    tb3po_generate(&pats[0].bass[0]);
+    pats[0].bass[1].gen.seed = 0x51D3u;
+    pats[0].bass[1].gen.base_oct = (uint8_t)(pats[0].bass[1].gen.base_oct + 1u);
+    pats[0].bass[1].gen.density = 45;
+    tb3po_generate(&pats[0].bass[1]);
+}
+void acid_hold(int what, int on)
+{
+    if (what == AH_ACC)
+        hold_acc = (uint8_t)(on != 0);
+    else if (what == AH_SLIDE)
+        hold_slide = (uint8_t)(on != 0);
 }
 void acid_init(void)
 {
@@ -257,6 +302,7 @@ void acid_init(void)
         for (i = 0; i < 4; i++)
             mix_g[k][i] = mix_t[k][i];
     }
+    acid_mute(ACID_303B, 1);                      /* (MOSS) 303 B waits: a mute key brings it in */
 }
 
 /* ---------------------------------------------------------------- transport and patterns --- */
@@ -267,7 +313,11 @@ void acid_play(int on)
     else
         seq_stop(&seq);
 }
-int acid_playing(void) { return seq.playing; }
+int acid_playing(void)                            /* (a start / stop asked for counts: the render takes it at its next
+                                                   * block, which in MOSS mode never comes until ACID again) */
+{
+    return seq.req_stop ? 0 : seq.req_start ? 1 : seq.playing;
+}
 void acid_tempo(uint32_t bpm_x10)
 {
     float b = (float)bpm_x10 / 10.0f;

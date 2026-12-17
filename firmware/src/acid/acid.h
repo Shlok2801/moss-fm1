@@ -69,7 +69,12 @@ void acid_transpose_set(int b, int pat, int st);
 /* TB-3PO: a new line, or a mutation of the one there (the part's playing pattern) */
 void acid_gen(int b);
 void acid_mutate(int b);
-void acid_regen(int b);                       /* the line again from its seed (after acid_gen_set) */
+void acid_regen(int b);
+/* (MOSS) PERFORM: the grooves (the drum parts of patterns 1..ACID_NGROOVES), the ACCENT / SLIDE keys held */
+#define ACID_NGROOVES 8
+const char *acid_groove_name(int g);
+enum { AH_ACC, AH_SLIDE };
+void acid_hold(int what, int on);                       /* the line again from its seed (after acid_gen_set) */
 enum { AG_DENS, AG_ACC, AG_SLIDE, AG_OCTS, AG_ROOT, AG_SCALE, AG_BASEOCT, AG_MUTBARS, AG_N };
 int acid_gen_get(int b, int k);
 void acid_gen_set(int b, int k, int v);
