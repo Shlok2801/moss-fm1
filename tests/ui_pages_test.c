@@ -164,6 +164,8 @@ int main(int argc, char **argv)
             for (k = 0; k < ENGINES[e]->npresets; k++) {
                 for (hits = 0, n = 0; n < NBANK; n++)
                     hits += BANK[n].e == e && bank_pi[n] == k;
+                if (e == 4u && !hits && !strcmp(SMP_SET_NAMES[ENGINES[e]->presets[k].e[0] % SMP_NSETS], "--"))
+                    continue;                                   /* (MOSS v3) a dropped sample set's preset: kept by number only */
                 if (hits != 1) {
                     printf("ui: preset %s (engine %u) is %u times in BANK\n", ENGINES[e]->presets[k].name, e, hits);
                     fails++;
