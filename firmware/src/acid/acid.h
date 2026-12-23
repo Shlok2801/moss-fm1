@@ -74,7 +74,8 @@ void acid_regen(int b);
 #define ACID_NGROOVES 8
 const char *acid_groove_name(int g);
 enum { AH_ACC, AH_SLIDE };
-void acid_hold(int what, int on);                       /* the line again from its seed (after acid_gen_set) */
+void acid_hold(int what, int on);
+void acid_hold_b(int b, int what, int on);   /* one 303 only */                       /* the line again from its seed (after acid_gen_set) */
 enum { AG_DENS, AG_ACC, AG_SLIDE, AG_OCTS, AG_ROOT, AG_SCALE, AG_BASEOCT, AG_MUTBARS, AG_N };
 int acid_gen_get(int b, int k);
 void acid_gen_set(int b, int k, int v);

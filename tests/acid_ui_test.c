@@ -261,6 +261,10 @@ int main(int argc, char **argv)
     ppm("acid-page-909");
     key(white(12));
     check(!acid_vmuted(0, 7), "909 page: ALL ON");
+    fm1_in.notes |= 1u << white(11); frame();
+    check(!acid_vmuted(0, 1) && acid_vmuted(0, 0) && acid_vmuted(0, 7), "909 page, key 12 SOLO held: only SD");
+    fm1_in.notes &= ~(1u << white(11)); frame();
+    check(!acid_vmuted(0, 0) && !acid_vmuted(0, 7), "let go: all back");
     let(B_FX); frame();
     check(a_page_part() < 0, "FX let go: back");
     hold(B_LFO); frame();
@@ -271,6 +275,17 @@ int main(int argc, char **argv)
         check(acid_param_get(AT_303, 1, 0) > c0, "303 B page: KNOB 1 = its cutoff (whatever 303 ALGORITHM picked)");
         key(white(3));
         check(acid_param_get(AT_303, 1, wi) == !w0, "303 B page: key 4 = WAVE");
+        {
+            int d0 = acid_param_get(AT_303, 1, P303_DRIVE), da = acid_param_get(AT_303, 0, P303_DRIVE);
+            fm1_in.notes |= 1u << white(10) | 1u << white(15); frame();
+            check(acid_param_get(AT_303, 1, P303_DRIVE) == 100 && acid_param_get(AT_303, 0, P303_DRIVE) == da &&
+                  acid_muted(ACID_303B), "303 B page: DRIVE + CUT held: B only");
+            ppm("acid-page-303b-holds");
+            let(B_LFO); frame();
+            fm1_in.notes &= ~(1u << white(10) | 1u << white(15)); frame();
+            check(acid_param_get(AT_303, 1, P303_DRIVE) == d0 && !acid_muted(ACID_303B), "let go (after the page closed): back");
+            hold(B_LFO); frame();
+        }
         tap(B_OCTUP);
         check(a_pgset == 1, "OCT+: the other four knobs");
         ppm("acid-page-303b");

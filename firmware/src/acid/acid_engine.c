@@ -94,7 +94,7 @@ static volatile uint8_t hold_acc, hold_slide;    /* (MOSS) PERFORM's ACCENT / SL
 static void s_bon(void *x, int p, int note, int acc, int sl)
 {
     (void)x;
-    bass303_note_on(&b303[p & 1], note, acc || hold_acc, sl || hold_slide);
+    bass303_note_on(&b303[p & 1], note, acc || (hold_acc >> (p & 1) & 1u), sl || (hold_slide >> (p & 1) & 1u));
 }
 static void s_boff(void *x, int p)
 {
@@ -263,12 +263,16 @@ static void demo_pattern(void)
     pats[0].bass[1].gen.density = 45;
     tb3po_generate(&pats[0].bass[1]);
 }
-void acid_hold(int what, int on)
+void acid_hold_b(int b, int what, int on)          /* one 303 (b 0 / 1); hold_acc / hold_slide: a bit each */
 {
-    if (what == AH_ACC)
-        hold_acc = (uint8_t)(on != 0);
-    else if (what == AH_SLIDE)
-        hold_slide = (uint8_t)(on != 0);
+    volatile uint8_t *h = what == AH_ACC ? &hold_acc : &hold_slide;
+    uint8_t bit = (uint8_t)(1u << (b & 1));
+    *h = (uint8_t)(on ? *h | bit : *h & ~bit);
+}
+void acid_hold(int what, int on)                  /* both 303s */
+{
+    acid_hold_b(0, what, on);
+    acid_hold_b(1, what, on);
 }
 void acid_init(void)
 {

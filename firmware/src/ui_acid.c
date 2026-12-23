@@ -30,7 +30,9 @@
  *            key 13 ALL ON (every sound back), keys 14 / 15 GROOVE < / > (both kits, at the bar), key 16 the part
  *            muted / back (at the bar)
  *            knobs TUNE DECAY LEVEL DLY of the sound (OCT+ / OCT-: DRIVE REV PAN ATTACK)
- *     303    keys 1..4 MUTE (at the bar), NEW, MUTATE, WAVE (saw / square); 5..8 OCT-, OCT+, -1, +1
+ *            key 12 SOLO (held: only that sound of the kit)
+ *     303    keys 1..4 MUTE (at the bar), NEW, MUTATE, WAVE (saw / square); 5..8 OCT-, OCT+, -1, +1;
+ *            held, that 303 only: 9..12 ACCENT, SLIDE, DRIVE, OPEN; 13..16 OCT UP, ECHO, VERB, CUT
  *            knobs CUTOFF RESO ENVMOD DECAY of that 303 (OCT+ / OCT-: ACCENT DRIVE DLY REV)
  *     (in ACID, FX is the 909's page: MOSS's punch-ins are not on the keys here)
  *   Hold SEQ, ARP, GLO, EDIT, FX, SEL, ENV or LFO and tap HOME: locked open (hands free); HOME again or that button unlocks
@@ -204,9 +206,79 @@ static void pg_par(int p, uint32_t k, int *t, int *v, int *i)
         *t = AT_303, *v = p - ACID_303A, *i = a_pidx(AT_303, *v, BN[a_pgset & 1][k]);
     }
 }
+
+/* the part pages' held keys (that part only); back as it was on letting go */
+static uint8_t a_pgh[16];                         /* a page key held: its part + 1 (0: none) */
+static uint8_t pgw_drv[2], pgw_open[2][2], pgw_tp[2], pgw_send[2][2], pgw_cut[2];
+static uint16_t pgw_solo[2];                      /* SOLO: the kit's sound mutes before it */
+UI_SMALL static void pg_hold(int p, int w, int on)
+{
+    if (p < ACID_303A) {                          /* drums: key 12 SOLO */
+        int i;
+        if (w != 11)
+            return;
+        for (i = 0; i < ACID_NDRUM; i++) {
+            if (on) {
+                pgw_solo[p] = (uint16_t)((pgw_solo[p] & ~(1u << i)) | (uint32_t)acid_vmuted(p, i) << i);
+                acid_vmute(p, i, i != a_pgsnd[p]);
+            } else {
+                acid_vmute(p, i, (pgw_solo[p] >> i) & 1u);
+            }
+        }
+        return;
+    }
+    {
+        int b = p - ACID_303A, k;
+        switch (w) {
+        case 8: acid_hold_b(b, AH_ACC, on); break;
+        case 9: acid_hold_b(b, AH_SLIDE, on); break;
+        case 10:                                  /* DRIVE */
+            if (on)
+                pgw_drv[b] = (uint8_t)acid_param_get(AT_303, b, P303_DRIVE);
+            acid_param_set(AT_303, b, P303_DRIVE, on ? 100 : pgw_drv[b]);
+            break;
+        case 11:                                  /* OPEN: cutoff, env mod */
+            for (k = 0; k < 2; k++) {
+                int pi = k ? 2 : 0;
+                if (on)
+                    pgw_open[b][k] = (uint8_t)acid_param_get(AT_303, b, pi);
+                acid_param_set(AT_303, b, pi, on ? (int)clamp(pgw_open[b][k] + (k ? 30 : 45), 0, 127) : pgw_open[b][k]);
+            }
+            break;
+        case 12: {                                /* OCT UP */
+            int pat = acid_pat(p);
+            if (on)
+                pgw_tp[b] = (uint8_t)(acid_transpose(b, pat) + 24);
+            acid_transpose_set(b, pat, on ? (int)clamp(pgw_tp[b] - 24 + 12, -24, 24) : pgw_tp[b] - 24);
+            break;
+        }
+        case 13: case 14: {                       /* ECHO / VERB: this 303's send full */
+            int am = w == 13 ? AM_DLY : AM_REV, x = w - 13;
+            if (on)
+                pgw_send[b][x] = (uint8_t)acid_param_get(AT_MIX, p, am);
+            acid_param_set(AT_MIX, p, am, on ? 110 : pgw_send[b][x]);
+            break;
+        }
+        case 15:                                  /* CUT: out at once while held */
+            if (on)
+                pgw_cut[b] = (uint8_t)acid_muted(p);
+            acid_mute(p, on ? 1 : pgw_cut[b]);
+            break;
+        default: break;
+        }
+    }
+}
+
 UI_SMALL static void pg_key(int p, uint32_t k, uint32_t down)
 {
     int w = (int)punch_key(k), bl = a_black(k), i;
+    if (w >= 0 && (p < ACID_303A ? w == 11 : w >= 8)) {   /* a held key */
+        if (down && !a_pgh[w]) {
+            a_pgh[w] = (uint8_t)(p + 1);
+            pg_hold(p, w, 1);
+        }
+        return;
+    }
     if (!down)
         return;
     if (p < ACID_303A) {
@@ -369,6 +441,11 @@ UI_SMALL static void a_hold_key(int h, int on)    /* h: 0 KICK OUT .. 11 DROP */
 UI_SMALL static void acid_key(uint32_t k, uint32_t down)
 {
     int w = (int)punch_key(k), bl = a_black(k);
+    if (!down && w >= 0 && a_pgh[w]) {               /* a part page's held key let go (page open or not) */
+        pg_hold(a_pgh[w] - 1, w, 0);
+        a_pgh[w] = 0;
+        return;
+    }
     if (!down && w >= 4 && ((a_down >> (w - 4)) & 1u))
         ;                                             /* (a held key let go: its hold ends, editing or not) */
     else if (a_editing() || (!down && a_held >= 0)) {
@@ -544,6 +621,8 @@ UI_SMALL static void pg_draw(int p, uint32_t *head, uint32_t *tiles, uint32_t *f
             if (i == a_pgsnd[p])
                 tl[i].top = C_WHITE;
         }
+        str_cpy(tl[11].lab, "solo", 8);
+        tl[11].bg = a_pgh[11] ? C_WHITE : TE_DIM[p & 3], tl[11].fg = a_pgh[11] ? C_BLACK : TE_G4;
         str_cpy(tl[12].lab, "all on", 8), tl[12].bg = TE_G1, tl[12].fg = TE_G4;
         str_cpy(tl[13].lab, "groove<", 8), tl[13].bg = TE_G1, tl[13].fg = col;
         str_cpy(tl[14].lab, "groove>", 8), tl[14].bg = TE_G1, tl[14].fg = col;
@@ -573,6 +652,14 @@ UI_SMALL static void pg_draw(int p, uint32_t *head, uint32_t *tiles, uint32_t *f
             tl[0].top = C_WHITE;
         if (wi >= 0)
             str_cpy(tl[3].lab, acid_param_get(AT_303, b, wi) ? "square" : "saw", 8);
+        {
+            static const char *const HL[8] = {"accent", "slide", "drive", "open", "oct up", "echo", "verb", "cut"};
+            for (i = 0; i < 8; i++) {
+                int on = a_pgh[8 + i] != 0;
+                str_cpy(tl[8 + i].lab, HL[i], 8);
+                tl[8 + i].bg = on ? C_WHITE : TE_DIM[p & 3], tl[8 + i].fg = on ? C_BLACK : TE_G4;
+            }
+        }
         sub[0] = 0;
         if (tp) {
             str_cpy(sub, tp > 0 ? "+" : "", 2);
