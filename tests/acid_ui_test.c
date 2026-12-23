@@ -43,6 +43,24 @@ int main(int argc, char **argv)
     acid_init();
     go_home(); ui.force = 1; frame();
 
+    /* (MOSS) a knob turn also goes out as a relative CC on channel 16 (KNOB 1 = CC 20 .. PRESETS = CC 26) */
+    usb.config = 1;
+    {
+        uint32_t w0 = mo_w, p;
+        int found = 0;
+        knob(EN_K2, 3);
+        for (p = w0; p != mo_w; p++)
+            if (midi_out_q[p % MQ] == (0x0Bu | 0xBFu << 8 | 21u << 16 | 3u << 24)) found = 1;
+        check(found, "KNOB 2 right 3: CC 21 = 3 on channel 16");
+        w0 = mo_w, found = 0;
+        knob(EN_SELECT, -2);
+        for (p = w0; p != mo_w; p++)
+            if (midi_out_q[p % MQ] == (0x0Bu | 0xBFu << 8 | 24u << 16 | 126u << 24)) found = 1;
+        check(found, "SELECT left 2: CC 24 = 126");
+        mo_r = mo_w;
+    }
+    usb.config = 0;
+
     /* MOSS playing, then the menu's ACID MODE: MOSS stops, the screen is ACID's */
     transport_req = 1; frames(3);
     check(song.playing, "MOSS plays first");

@@ -57,14 +57,32 @@ static uint32_t ui_input_ms;                    /* the last button, key or knob 
 /* the knobs (roles, bit per EN_*) not to be read again in this UI pass (ui_input: a layer took them, #102 of
  * Felucca): panel_enc returns 0 and leaves their detents for the next pass */
 static uint32_t enc_hold;
+/* (MOSS) every knob turn also goes out on USB MIDI, as a relative CC on channel 16, so an app (Downbeat) can learn
+ * the knobs. KNOB 1..4 = CC 20..23, SELECT 24, ALGORITHM 25, PRESETS 26; turning right n detents sends n (1..63),
+ * left n sends 128 - n (65..127). What the knob does on the FM-1 is unchanged */
+#define KNOB_CC_CH 15u
+UI_SMALL static void knob_cc_out(uint32_t role, int32_t s)
+{
+    uint32_t cc = role >= EN_K1 ? 20u + role - EN_K1 : 24u + role, v;
+    if (s > 63)
+        s = 63;
+    if (s < -63)
+        s = -63;
+    v = s > 0 ? (uint32_t)s : 128u - (uint32_t)-s;
+    fm1_irq_off();                                 /* (the ring's writer is the audio ISR otherwise) */
+    midi_out_event(0x0Bu | (0xB0u | KNOB_CC_CH) << 8 | cc << 16 | v << 24);
+    fm1_irq_on();
+}
 UI_SMALL static int32_t panel_enc(uint32_t role)
 {
     int32_t s;
     if ((enc_hold >> role) & 1u)
         return 0;
     s = fm1_enc_take(panel.enc[role]) * panel.dir[role];
-    if (s)
+    if (s) {
         ui_input_ms = fm1_ms;                      /* a knob turning is not idle either: autosave waits */
+        knob_cc_out(role, s);
+    }
     return s;
 }
 
