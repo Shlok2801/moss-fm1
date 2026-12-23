@@ -205,6 +205,18 @@ int main(int argc, char **argv)
         knob(EN_K1, 4);
         ppm("acid-edit-909");
     }
+    tap(B_HOME);
+    let(B_SEQ); frames(3);
+    check(a_editing() && a_lock == B_SEQ, "SEQ held + HOME: the editor locked open after SEQ is let go");
+    ppm("acid-edit-locked");
+    key(black(2));
+    check(a_voice[0] == 2, "locked: the editor still takes the keys");
+    tap(B_HOME);
+    check(!a_editing(), "HOME again: unlocked, back to playing");
+    hold(B_ARP); frame(); tap(B_HOME); let(B_ARP); frames(2);
+    check(a_knobs() == AK_GEN, "ARP held + HOME: the TB-3PO knobs locked");
+    tap(B_ARP);
+    check(a_knobs() == AK_SOUND && a_lock == NB, "ARP tapped: unlocked");
     let(B_SEQ); frame();
     check(!a_editing(), "SEQ let go: back to playing");
     key(white(0));

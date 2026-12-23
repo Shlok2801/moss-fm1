@@ -21,6 +21,7 @@
  *            ACCENT, SLIDE; ENV + white key: accent, LFO + white key: slide
  *     drums  black key: picks the sound (and plays it); white key: its hit on that step; ENV + white key: accent
  *     KNOB 1 LENGTH, KNOB 2 SWING (no step held); OCT- / OCT+: steps 1-16, 17-32 ... of a longer pattern
+ *   Hold SEQ, ARP, GLO or EDIT and tap HOME: locked open (hands free); HOME again or that button unlocks
  *   NEW / MUTATE write over a 303's line, a GROOVE key goes to another groove (the edits stay in that one) */
 static int acid_core1_job_ok;
 int acid_core1_run(void (*fn)(uint32_t), uint32_t arg)   /* (acid.h) the 808 on the second core, as X0X */
@@ -40,7 +41,9 @@ static uint8_t a_ed = ACID_303A, a_bank, a_voice[2], a_held_turned;   /* the ste
                                                    * shown, each kit's sound picked, a knob turned on the held step */
 static int8_t a_held = -1;                        /* the step held (its white key) */
 static uint8_t a_note[2] = {36, 36};              /* each 303's last note (a new step takes it) */
-static int a_editing(void) { return (fm1_in.buttons >> panel.btn[B_SEQ]) & 1u; }
+static uint8_t a_lock = NB;                       /* a hold button locked open (held + HOME tapped), NB = none */
+static int a_hold(uint32_t b) { return a_lock == b || ((fm1_in.buttons >> panel.btn[b]) & 1u); }
+static int a_editing(void) { return a_hold(B_SEQ); }
 #define A303(b) (ACID_303A + (b))
 #define P303_DRIVE 8                              /* bass303 parameter: Drive (its list: acid_param_name) */
 static int a_btn(uint32_t b) { return (fm1_in.buttons >> panel.btn[b]) & 1u; }
@@ -241,7 +244,7 @@ UI_SMALL static void acid_key(uint32_t k, uint32_t down)
 enum { AK_SOUND, AK_GEN, AK_MIX, AK_MORE };
 static uint32_t a_knobs(void)                         /* what the knobs are now: the held button's set */
 {
-    return a_btn(B_ARP) ? AK_GEN : a_btn(B_GLO) ? AK_MIX : a_btn(B_EDIT) ? AK_MORE : AK_SOUND;
+    return a_hold(B_ARP) ? AK_GEN : a_hold(B_GLO) ? AK_MIX : a_hold(B_EDIT) ? AK_MORE : AK_SOUND;
 }
 static const uint8_t A_GEN[4] = {AG_DENS, AG_SCALE, AG_ROOT, AG_OCTS};
 /* a knob's parameter (target, voice, index); AT_N for TB-3PO's */
@@ -285,7 +288,25 @@ static void acid_input(uint32_t pressed, uint32_t home)
     uint32_t k;
     int32_t s;
     int pos;
-    (void)home;
+    {                                                 /* hold SEQ / ARP / GLO / EDIT + tap HOME: locked open, as MOSS's
+                                                       * layers; HOME again, or that button tapped, unlocks */
+        static const uint8_t LB[4] = {B_SEQ, B_ARP, B_GLO, B_EDIT};
+        if (a_lock != NB && (home == BT_TAP || ((pressed >> panel.btn[a_lock]) & 1u))) {
+            if (a_lock == B_SEQ)
+                a_held = -1;
+            a_lock = NB;
+            pressed &= ~(1u << panel.btn[B_SEQ]);
+            ui.force = 1;
+        } else if (home == BT_TAP) {
+            for (k = 0; k < 4u; k++)
+                if ((fm1_in.buttons >> panel.btn[LB[k]]) & 1u) {
+                    a_lock = LB[k];
+                    ui_message("LOCKED");
+                    ui.force = 1;
+                    break;
+                }
+        }
+    }
     while (lk_r != lk_w) {                            /* the keys (seq.c key_down / key_up, KB_ACID) */
         uint32_t e = lk_q[lk_r % LKQ];
         lk_r++;
@@ -403,6 +424,8 @@ UI_SMALL static void ed_draw(uint32_t *head, uint32_t *tiles, uint32_t *foot, ti
         fmt_int(v[1], 50 + acid_swing_get() / 4), ratio[1] = acid_swing_get() * 10;
         v[2][0] = v[3][0] = 0;
     }
+    if (a_lock == B_SEQ)
+        str_cpy(sub + str_len(sub), " LOCK", 6);
     layer_title(acid_playing() ? "edit >" : "edit", sub, col, head);
     tiles_draw(tl, tiles);
     te_dials(184, (const char *const *)lab, val, ratio, 0xED17u ^ (uint32_t)a_ed * 31u ^ (uint32_t)(a_held >= 0), foot);
@@ -491,6 +514,8 @@ static void acid_draw(void)
             ratio[i] = acid_param_get(t, vv, pi) * 1000 / (acid_param_max(t, vv, pi) ? acid_param_max(t, vv, pi) : 1);
         }
     }
+    if (a_lock != NB)
+        str_cpy(sub + str_len(sub), " LOCK", 6);
     layer_title(acid_playing() ? "acid >" : "acid", sub, col, &head);
     tiles_draw(tl, &tiles);
     te_dials(184, (const char *const *)lab, val, ratio, 0xAC1Du ^ a_knobs() * 977u ^ a_b * 31u, &foot);
