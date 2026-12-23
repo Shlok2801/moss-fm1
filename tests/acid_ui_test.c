@@ -109,29 +109,50 @@ int main(int argc, char **argv)
     check(acid_vmuted(1, 0), "SEL held (the 808's page) + black key 1: the 808's BD");
     hold(B_SCL); key(black(0)); let(B_SCL); frame();
 
-    /* row 2 / 3: the line */
+    /* rows 2 / 3: held, back on letting go */
+    {
+        int pat = acid_pat(ACID_303A), c0 = acid_param_get(AT_303, 0, 0), d0 = acid_param_get(AT_MIX, ACID_909, AM_DLY);
+        fm1_in.notes |= 1u << white(4); frame();
+        check(acid_vmuted(0, 0) && acid_vmuted(1, 0), "KICK OUT held: both kicks out");
+        fm1_in.notes &= ~(1u << white(4)); frame();
+        check(!acid_vmuted(0, 0) && !acid_vmuted(1, 0), "let go: back");
+        key(black(7));                                 /* CH muted by hand first */
+        fm1_in.notes |= 1u << white(6); frame();
+        check(acid_vmuted(0, 8) && acid_vmuted(1, 10), "HATS OUT held: the hats out");
+        fm1_in.notes &= ~(1u << white(6)); frame();
+        check(acid_vmuted(0, 7) && !acid_vmuted(0, 8), "let go: OH back, CH stays as it was (muted by hand)");
+        key(black(7));
+        fm1_in.notes |= 1u << white(7); frame();
+        check(acid_muted(ACID_303A) && acid_muted(ACID_303B), "303 OUT held: both 303s out");
+        fm1_in.notes &= ~(1u << white(7)); frame();
+        check(!acid_muted(ACID_303A) && !acid_muted(ACID_303B), "let go: back as they were");
+        fm1_in.notes |= 1u << white(8); frame();
+        check(acid_transpose(0, pat) == 12, "OCT UP held: +12");
+        fm1_in.notes &= ~(1u << white(8)); frame();
+        check(acid_transpose(0, pat) == 0, "let go: 0");
+        fm1_in.notes |= 1u << white(9) | 1u << white(10); frame();
+        check(acid_param_get(AT_303, 0, 0) > c0 && acid_param_get(AT_MIX, ACID_909, AM_DLY) == 110, "OPEN + ECHO held");
+        ppm("acid-holds");
+        fm1_in.notes &= ~(1u << white(9) | 1u << white(10)); frame();
+        check(acid_param_get(AT_303, 0, 0) == c0 && acid_param_get(AT_MIX, ACID_909, AM_DLY) == d0, "let go: cutoff and sends back");
+    }
+    /* the grooves: on the drum pages now */
+    hold(B_FX); frame();
+    for (i = 0; i < 400 && acid_pos(ACID_909) != 4; i++) frame();
+    key(white(14));
+    check(acid_cued(ACID_909) == 1 && acid_cued(ACID_808) == 1, "909 page, key 15 (GROOVE >): MINIMAL waits for the bar");
+    for (i = 0; i < 400 && acid_cued(ACID_909) >= 0; i++) frame();
+    check(acid_pat(ACID_909) == 1 && acid_pat(ACID_303A) == 0, "at the bar: the drums change, the 303s keep their line");
+    key(white(13));
+    for (i = 0; i < 400 && acid_cued(ACID_909) >= 0; i++) frame();
+    check(acid_pat(ACID_909) == 0, "key 14 (GROOVE <): CLASSIC again");
+    let(B_FX); frame();
+    /* NEW / MUTATE: on the 303 pages */
     {
         uint32_t s0 = acid_seed(0);
-        int pat = acid_pat(ACID_303A);
-        key(white(4));
-        check(acid_seed(0) != s0, "NEW: a new 303 A line");
-        key(white(5));
-        check(acid_seed(0) != s0, "MUTATE");
-        key(white(7));
-        check(acid_transpose(0, pat) == 12, "OCT+: up an octave");
-        key(white(6)); key(white(9)); key(white(9));
-        check(acid_transpose(0, pat) == 2, "OCT-, +1, +1: two semitones up");
-        key(white(8)); key(white(8));
-        check(acid_transpose(0, pat) == 0, "-1 -1: back");
+        hold(B_ENV); key(white(1)); let(B_ENV); frame();
+        check(acid_seed(0) != s0, "303 A page, key 2: a new line");
     }
-    for (i = 0; i < 400 && acid_pos(ACID_909) != 4; i++) frame();
-    key(white(11));
-    check(acid_cued(ACID_909) == 1 && acid_cued(ACID_808) == 1, "GROOVE>: MINIMAL waits for the bar");
-    for (i = 0; i < 400 && acid_cued(ACID_909) >= 0; i++) frame();
-    check(acid_pat(ACID_909) == 1 && acid_pat(ACID_808) == 1 && acid_pat(ACID_303A) == 0, "at the bar: the drums' groove changes, the 303s keep their line");
-    key(white(10));
-    for (i = 0; i < 400 && acid_cued(ACID_909) >= 0; i++) frame();
-    check(acid_pat(ACID_909) == 0, "GROOVE<: CLASSIC again");
 
     /* row 4: held */
     {
