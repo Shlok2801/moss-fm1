@@ -168,6 +168,51 @@ int main(int argc, char **argv)
         check(acid_param_get(AT_MIX, ACID_303A, AM_DLY) > 0, "EDIT held + KNOB 3: 303 A's delay send");
     }
 
+    /* SEQ held: the step editor */
+    hold(B_SEQ); frame();
+    check(a_ed == ACID_303A, "SEQ held: the editor on 303 A");
+    {
+        int pat = acid_pat(ACID_303A), s;
+        for (s = 0; s < 16 && acid_bgate(0, pat, s) != AG_REST; s++) ;
+        check(s < 16, "303 A's line has a rest");
+        key(white(s));
+        check(acid_bgate(0, pat, s) == AG_NOTE, "303: a rest tapped: a note");
+        fm1_in.notes |= 1u << white(s); frame();
+        knob(EN_K1, 5); knob(EN_K2, 1); knob(EN_K3, 1); knob(EN_K4, 1);
+        check(acid_bgate(0, pat, s) == AG_TIE && acid_bacc(0, pat, s) && acid_bslide(0, pat, s), "303: held + KNOB 2-4: tie, accent, slide");
+        ppm("acid-edit-303");
+        fm1_in.notes &= ~(1u << white(s)); frame();
+        check(acid_bgate(0, pat, s) == AG_TIE, "303: let go after the knobs: kept");
+        key(white(s));
+        check(acid_bgate(0, pat, s) == AG_REST, "303: tapped again: a rest");
+        hold(B_LFO); key(white(s)); let(B_LFO); frame();
+        check(acid_bslide(0, pat, s) == 0, "303: LFO + key: slide off");
+    }
+    knob(EN_ALGO, -2);
+    check(a_ed == ACID_909, "SEQ + ALGORITHM: the 909");
+    {
+        int pat = acid_pat(ACID_909), h, a;
+        key(black(1));
+        check(a_voice[0] == 1, "909: black key 2 picks SD");
+        h = acid_dhit(0, pat, 1, 6);
+        key(white(6));
+        check(acid_dhit(0, pat, 1, 6) == !h, "909: white key 7 flips SD on step 7");
+        a = acid_dacc(0, pat, 9);
+        hold(B_ENV); key(white(9)); let(B_ENV); frame();
+        check(acid_dacc(0, pat, 9) == !a, "909: ENV + key: accent");
+        knob(EN_K1, -4);
+        check(acid_len(ACID_909, pat) == 12, "KNOB 1: length 12");
+        knob(EN_K1, 4);
+        ppm("acid-edit-909");
+    }
+    let(B_SEQ); frame();
+    check(!a_editing(), "SEQ let go: back to playing");
+    key(white(0));
+    check(a_qmute == 1u, "(white key 1 is the 909's mute again)");
+    for (i = 0; i < 400 && a_qmute; i++) frame();
+    key(white(0));
+    for (i = 0; i < 400 && a_qmute; i++) frame();
+
     /* FX held: MOSS's punch-in over the acid */
     hold(B_FX); fm1_in.notes |= 1u << white(0); frames(3);
     check(punch.req == 0 || punch.cur == 0, "FX held + key: the punch-in effect (not an acid key)");
@@ -177,7 +222,7 @@ int main(int argc, char **argv)
     /* random use: every draw stays on the screen (lcd_blit asserts), nothing stuck */
     {
         uint32_t seed = 12345, n;
-        static const uint8_t BTNS[] = {B_PLAY, B_SCL, B_OCTUP, B_OCTDN, B_ENV, B_LFO, B_SAVE, B_REC, B_SEQ};
+        static const uint8_t BTNS[] = {B_PLAY, B_SCL, B_OCTUP, B_OCTDN, B_ENV, B_LFO, B_SAVE, B_REC};
         for (n = 0; n < 6000; n++) {
             uint32_t r = (seed = seed * 1664525u + 1013904223u) >> 8;
             switch (r % 7u) {
@@ -186,7 +231,7 @@ int main(int argc, char **argv)
             case 2: knob(EN_K1 + (r >> 3) % 4u, (int32_t)((r >> 6) % 9u) - 4); break;
             case 3: knob(EN_ALGO, (r >> 3) & 1u ? 1 : -1); break;
             case 4: if (!((r >> 3) % 8u)) tap(B_HOME); else frame(); break;
-            case 5: { static const uint8_t H[4] = {B_ARP, B_GLO, B_EDIT, B_SCL}; fm1_in.buttons ^= BT(H[(r >> 3) & 3u]); frame(); break; }
+            case 5: { static const uint8_t H[4] = {B_ARP, B_GLO, B_SEQ, B_SCL}; fm1_in.buttons ^= BT(H[(r >> 3) & 3u]); frame(); break; }
             default: frame(); break;
             }
         }

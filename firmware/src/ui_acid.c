@@ -14,7 +14,14 @@
  *     GLO held   LEVEL of 909, 808, 303 A, 303 B
  *     EDIT held  ACCENT DRIVE DLY REV of the 303 picked
  *   ALGORITHM    the 303 picked (A / B)      SELECT tempo      PRESETS the DJ filter      PLAY start / stop
- *   FX held + a key: MOSS's punch-in effects over the acid */
+ *   FX held + a key: MOSS's punch-in effects over the acid
+ *
+ *   SEQ held: the STEP EDITOR (let go: back to playing). ALGORITHM picks the part edited: 909, 808, 303 A, 303 B
+ *     303s   white key tapped: the step a note / a rest; a step held + KNOB 1..4: NOTE, GATE (rest/note/tie),
+ *            ACCENT, SLIDE; ENV + white key: accent, LFO + white key: slide
+ *     drums  black key: picks the sound (and plays it); white key: its hit on that step; ENV + white key: accent
+ *     KNOB 1 LENGTH, KNOB 2 SWING (no step held); OCT- / OCT+: steps 1-16, 17-32 ... of a longer pattern
+ *   NEW / MUTATE write over a 303's line, a GROOVE key goes to another groove (the edits stay in that one) */
 static int acid_core1_job_ok;
 int acid_core1_run(void (*fn)(uint32_t), uint32_t arg)   /* (acid.h) the 808 on the second core, as X0X */
 {
@@ -29,6 +36,11 @@ static uint8_t a_qmute, a_drop, a_drive, a_drv_was[2];   /* mutes waiting for th
                                                    * before it, +1); DRIVE held, the drives before it */
 static uint8_t a_down;                            /* row 4's keys held (bit 0 ACCENT .. 3 DROP) */
 static int8_t a_lastpos = -1;
+static uint8_t a_ed = ACID_303A, a_bank, a_voice[2], a_held_turned;   /* the step editor: the part, the 16 steps
+                                                   * shown, each kit's sound picked, a knob turned on the held step */
+static int8_t a_held = -1;                        /* the step held (its white key) */
+static uint8_t a_note[2] = {36, 36};              /* each 303's last note (a new step takes it) */
+static int a_editing(void) { return (fm1_in.buttons >> panel.btn[B_SEQ]) & 1u; }
 #define A303(b) (ACID_303A + (b))
 #define P303_DRIVE 8                              /* bass303 parameter: Drive (its list: acid_param_name) */
 static int a_btn(uint32_t b) { return (fm1_in.buttons >> panel.btn[b]) & 1u; }
@@ -60,6 +72,81 @@ UI_SMALL static void acid_mode_set(int on)
     ui.force = 1;
 }
 
+
+/* ------------------------------------------------------------- the step editor (SEQ held) --- */
+static void acid_note_txt(char *b, int n)
+{
+    static const char NM[12][3] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    str_cpy(b, NM[n % 12], 3);
+    fmt_int(b + str_len(b), n / 12 - 1);
+}
+UI_SMALL static void ed_key(uint32_t k, uint32_t down)
+{
+    int w = (int)punch_key(k), bl = a_black(k), pat = acid_pat(a_ed), s;
+    if (a_ed < ACID_303A) {                            /* drums */
+        int kit = a_ed;
+        if (!down)
+            return;
+        if (bl >= 0) {
+            a_voice[kit] = (uint8_t)bl;
+            acid_drum_hit(kit, bl, a_btn(B_ENV));
+            return;
+        }
+        if (w < 0 || (s = a_bank * 16 + w) >= acid_len(a_ed, pat))
+            return;
+        if (a_btn(B_ENV))
+            acid_daccflip(kit, pat, s);
+        else
+            acid_dflip(kit, pat, a_voice[kit], s);
+        return;
+    }
+    if (w < 0 || (s = a_bank * 16 + w) >= acid_len(a_ed, pat))
+        return;
+    {
+        int b = a_ed - ACID_303A, g = acid_bgate(b, pat, s), n = acid_bnote(b, pat, s);
+        int ac = acid_bacc(b, pat, s), sl = acid_bslide(b, pat, s);
+        if (down) {
+            if (a_btn(B_ENV))
+                acid_bset(b, pat, s, n, g, !ac, sl);
+            else if (a_btn(B_LFO))
+                acid_bset(b, pat, s, n, g, ac, !sl);
+            else
+                a_held = (int8_t)s, a_held_turned = 0;
+        } else if (a_held == s) {                     /* let go: a tap turns it on / off; a hold that turned a
+                                                       * knob leaves it as the knobs set it */
+            if (!a_held_turned)
+                acid_bset(b, pat, s, g == AG_REST ? a_note[b] : n, g == AG_REST ? AG_NOTE : AG_REST, ac, sl);
+            a_held = -1;
+        }
+    }
+}
+UI_SMALL static void ed_knob(uint32_t k, int32_t s)
+{
+    int pat = acid_pat(a_ed);
+    ui.hot_col = (uint8_t)k;
+    ui.hot_t = 40;
+    if (a_ed >= ACID_303A && a_held >= 0) {           /* the held step's note, gate, accent, slide */
+        int b = a_ed - ACID_303A, st = a_held, n = acid_bnote(b, pat, st), g = acid_bgate(b, pat, st);
+        int ac = acid_bacc(b, pat, st), sl = acid_bslide(b, pat, st);
+        if (k == 0u)
+            n = (int)clamp(n + s, 12, 96), a_note[b] = (uint8_t)n, g = g == AG_REST ? AG_NOTE : g;
+        else if (k == 1u)
+            g = (int)clamp(g + (s > 0 ? 1 : -1), AG_REST, AG_TIE);
+        else if (k == 2u)
+            ac = s > 0;
+        else
+            sl = s > 0;
+        acid_bset(b, pat, st, n, g, ac, sl);
+        a_held_turned = 1;
+        if (k == 0u && !acid_playing())              /* (stopped: hear the note) */
+            acid_bass_on(b, n, ac, 0), acid_bass_off(b);
+        return;
+    }
+    if (k == 0u)
+        acid_len_set(a_ed, pat, (int)clamp(acid_len(a_ed, pat) + s, 1, ACID_NSTEPS));
+    else if (k == 1u)
+        acid_swing((int)clamp(acid_swing_get() + s, 0, 100));
+}
 /* ------------------------------------------------------------- keys --- */
 UI_SMALL static void a_drums_drop(int on)               /* DROP: the drums out while held, back as they were */
 {
@@ -91,6 +178,12 @@ UI_SMALL static void a_drive_hold(int on)
 UI_SMALL static void acid_key(uint32_t k, uint32_t down)
 {
     int w = (int)punch_key(k), bl = a_black(k), pat = acid_pat(A303(a_b));
+    if (!down && w >= 12 && ((a_down >> (w - 12)) & 1u))
+        ;                                             /* (a held key let go: its hold ends, editing or not) */
+    else if (a_editing() || (!down && a_held >= 0)) {
+        ed_key(k, down);
+        return;
+    }
     if (bl >= 0) {                                    /* a drum sound muted / back, at once */
         int kit = a_btn(B_SCL) ? 1 : 0;
         if (down)
@@ -169,6 +262,10 @@ static void a_knob_par(uint32_t k, int *t, int *v, int *i)
 UI_SMALL static void acid_knob(uint32_t k, int32_t s)
 {
     int t, v, i;
+    if (a_editing()) {
+        ed_knob(k, s);
+        return;
+    }
     ui.hot_col = (uint8_t)k;
     ui.hot_t = 40;
     a_knob_par(k, &t, &v, &i);
@@ -216,7 +313,20 @@ static void acid_input(uint32_t pressed, uint32_t home)
         ui.bpm_t = 40;
     }
     if ((s = panel_enc(EN_ALGO)) != 0) {
-        a_b = (uint8_t)(s > 0 ? 1 : 0);
+        if (a_editing()) {                            /* the step editor: the part edited */
+            a_ed = (uint8_t)clamp(a_ed + s, 0, ACID_NPARTS - 1);
+            a_held = -1;
+            if (a_bank * 16 >= acid_len(a_ed, acid_pat(a_ed)))
+                a_bank = 0;
+        } else {
+            a_b = (uint8_t)(s > 0 ? 1 : 0);
+            a_ed = (uint8_t)A303(a_b);                /* (SEQ then opens on the 303 picked) */
+        }
+        ui.force = 1;
+    }
+    if (a_editing() && ((pressed >> panel.btn[B_OCTUP]) & 1u || (pressed >> panel.btn[B_OCTDN]) & 1u)) {
+        int nb = (acid_len(a_ed, acid_pat(a_ed)) + 15) / 16;
+        a_bank = (uint8_t)clamp(a_bank + ((pressed >> panel.btn[B_OCTUP]) & 1u ? 1 : -1), 0, nb - 1);
         ui.force = 1;
     }
     if ((s = panel_enc(EN_PRESET)) != 0)
@@ -228,6 +338,75 @@ static void acid_input(uint32_t pressed, uint32_t home)
 
 /* ----------------------------------------------------------- screen --- */
 static const char *const ACID_PART[ACID_NPARTS] = {"909", "808", "303 A", "303 B"};
+
+UI_SMALL static void ed_draw(uint32_t *head, uint32_t *tiles, uint32_t *foot, tile_t *tl, char (*v)[10], char *sub)
+{
+    const char *lab[4] = {"length", "swing", "", ""}, *val[4] = {v[0], v[1], v[2], v[3]};
+    int32_t ratio[4] = {-1, -1, -1, -1};
+    int i, pat = acid_pat(a_ed), len = acid_len(a_ed, pat), pos = acid_pos(a_ed), drums = a_ed < ACID_303A;
+    int kit = a_ed, b = a_ed - ACID_303A;
+    uint16_t col = TE_COL[a_ed & 3];
+    for (i = 0; i < 16; i++) {
+        int st = a_bank * 16 + i;
+        tile_t *x = &tl[i];
+        if (st >= len) {
+            x->bg = C_BLACK, x->fg = TE_G2;
+            continue;
+        }
+        if (drums) {
+            int on = acid_dhit(kit, pat, a_voice[kit], st);
+            fmt_int(x->lab, st + 1);
+            x->bg = on ? col : TE_G1, x->fg = on ? C_BLACK : TE_G3;
+            if (acid_dacc(kit, pat, st))
+                x->top = C_WHITE;
+        } else {
+            int g = acid_bgate(b, pat, st);
+            if (g == AG_REST)
+                str_cpy(x->lab, "-", 8), x->bg = TE_G1, x->fg = TE_G3;
+            else {
+                if (g == AG_TIE)
+                    str_cpy(x->lab, "tie", 8);
+                else
+                    acid_note_txt(x->lab, acid_bnote(b, pat, st));
+                x->bg = col, x->fg = C_BLACK;
+            }
+            if (acid_bacc(b, pat, st))
+                x->top = C_WHITE;
+            x->tag = (uint8_t)acid_bslide(b, pat, st);
+        }
+        if (st == pos && acid_playing())
+            x->bg = C_WHITE, x->fg = C_BLACK;
+        if (st == a_held)
+            x->top = TE_RED;
+    }
+    str_cpy(sub, "edit ", 40);
+    str_cpy(sub + str_len(sub), ACID_PART[a_ed], 8);
+    if (drums) {
+        str_cpy(sub + str_len(sub), " ", 2);
+        str_cpy(sub + str_len(sub), acid_dname(kit, a_voice[kit]), 6);
+    }
+    if (len > 16) {
+        str_cpy(sub + str_len(sub), " ", 2);
+        fmt_int(sub + str_len(sub), a_bank * 16 + 1);
+        str_cpy(sub + str_len(sub), "-", 2);
+        fmt_int(sub + str_len(sub), a_bank * 16 + 16);
+    }
+    if (!drums && a_held >= 0) {
+        static const char *const GN[3] = {"rest", "note", "tie"};
+        lab[0] = "note", lab[1] = "gate", lab[2] = "accent", lab[3] = "slide";
+        acid_note_txt(v[0], acid_bnote(b, pat, a_held));
+        str_cpy(v[1], GN[acid_bgate(b, pat, a_held) % 3], 10);
+        str_cpy(v[2], acid_bacc(b, pat, a_held) ? "on" : "off", 10);
+        str_cpy(v[3], acid_bslide(b, pat, a_held) ? "on" : "off", 10);
+    } else {
+        fmt_int(v[0], len), ratio[0] = len * 1000 / ACID_NSTEPS;
+        fmt_int(v[1], 50 + acid_swing_get() / 4), ratio[1] = acid_swing_get() * 10;
+        v[2][0] = v[3][0] = 0;
+    }
+    layer_title(acid_playing() ? "edit >" : "edit", sub, col, head);
+    tiles_draw(tl, tiles);
+    te_dials(184, (const char *const *)lab, val, ratio, 0xED17u ^ (uint32_t)a_ed * 31u ^ (uint32_t)(a_held >= 0), foot);
+}
 
 static void acid_draw(void)
 {
@@ -246,6 +425,10 @@ static void acid_draw(void)
         ui.force = 1;
     }
     memset(tl, 0, sizeof tl);
+    if (a_editing() || a_held >= 0) {                 /* the step editor */
+        ed_draw(&head, &tiles, &foot, tl, v, sub);
+        return;
+    }
     for (i = 0; i < ACID_NPARTS; i++) {               /* row 1: the parts, heard in their colour */
         int m = acid_muted(i) || (a_drop && i < 2);
         str_cpy(tl[i].lab, ACID_PART[i], 8);
