@@ -2243,8 +2243,8 @@ static void key_down(uint32_t k)
     kb_trk[k] = (uint8_t)sel;
     kb_n[k] = 0;
 #if MOSS_ACID
-    if (acid_on && layer != LY_FX) {                  /* (MOSS v3) ACID mode: every key is ui_acid.c's (FX held: the
-                                                       * punch-in effects, over the acid as over MOSS) */
+    if (acid_on) {                                    /* (MOSS v3) ACID mode: every key is ui_acid.c's (FX held too:
+                                                       * there it is the 909's page) */
         kb_kind[k] = KS_UI;
         kb_nt[k][0] = (uint8_t)KB_ACID;
         lk_push(KB_ACID, k, 1);

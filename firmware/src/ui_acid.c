@@ -21,7 +21,14 @@
  *            ACCENT, SLIDE; ENV + white key: accent, LFO + white key: slide
  *     drums  black key: picks the sound (and plays it); white key: its hit on that step; ENV + white key: accent
  *     KNOB 1 LENGTH, KNOB 2 SWING (no step held); OCT- / OCT+: steps 1-16, 17-32 ... of a longer pattern
- *   Hold SEQ, ARP, GLO or EDIT and tap HOME: locked open (hands free); HOME again or that button unlocks
+ *   PART PAGES: hold FX (909), SEL (808), ENV (303 A) or LFO (303 B) for that part alone (let go: back)
+ *     drums  black keys: each sound muted / back; white keys 1..11: the sound the knobs play with;
+ *            key 13 ALL ON (every sound back), key 16 the part muted / back (at the bar)
+ *            knobs TUNE DECAY LEVEL DLY of the sound (OCT+ / OCT-: DRIVE REV PAN ATTACK)
+ *     303    keys 1..4 MUTE (at the bar), NEW, MUTATE, WAVE (saw / square); 5..8 OCT-, OCT+, -1, +1
+ *            knobs CUTOFF RESO ENVMOD DECAY of that 303 (OCT+ / OCT-: ACCENT DRIVE DLY REV)
+ *     (in ACID, FX is the 909's page: MOSS's punch-ins are not on the keys here)
+ *   Hold SEQ, ARP, GLO, EDIT, FX, SEL, ENV or LFO and tap HOME: locked open (hands free); HOME again or that button unlocks
  *   NEW / MUTATE write over a 303's line, a GROOVE key goes to another groove (the edits stay in that one) */
 static int acid_core1_job_ok;
 int acid_core1_run(void (*fn)(uint32_t), uint32_t arg)   /* (acid.h) the 808 on the second core, as X0X */
@@ -44,6 +51,18 @@ static uint8_t a_note[2] = {36, 36};              /* each 303's last note (a new
 static uint8_t a_lock = NB;                       /* a hold button locked open (held + HOME tapped), NB = none */
 static int a_hold(uint32_t b) { return a_lock == b || ((fm1_in.buttons >> panel.btn[b]) & 1u); }
 static int a_editing(void) { return a_hold(B_SEQ); }
+static const uint8_t A_PGBTN[ACID_NPARTS] = {B_FX, B_SCL, B_ENV, B_LFO};   /* the part pages' buttons */
+static uint8_t a_pgsnd[2], a_pgset;               /* each kit's sound on its page; the knob set (OCT+/-) */
+static int a_page_part(void)                      /* the part page shown, -1 none (the editor first) */
+{
+    int i;
+    if (a_editing())
+        return -1;
+    for (i = 0; i < ACID_NPARTS; i++)
+        if (a_hold(A_PGBTN[i]))
+            return i;
+    return -1;
+}
 #define A303(b) (ACID_303A + (b))
 #define P303_DRIVE 8                              /* bass303 parameter: Drive (its list: acid_param_name) */
 static int a_btn(uint32_t b) { return (fm1_in.buttons >> panel.btn[b]) & 1u; }
@@ -150,6 +169,92 @@ UI_SMALL static void ed_knob(uint32_t k, int32_t s)
     else if (k == 1u)
         acid_swing((int)clamp(acid_swing_get() + s, 0, 100));
 }
+
+/* ------------------------------------------------------------- the part pages (FX / SEL / ENV / LFO held) --- */
+/* a knob's parameter on part page p: target, voice, index (-1 none) */
+static int a_pidx(int t, int v, const char *name)
+{
+    int i, n = acid_nparams(t, v);
+    for (i = 0; i < n; i++) {
+        const char *a = acid_param_name(t, v, i), *b = name;
+        while (*a && *a == *b)
+            a++, b++;
+        if (!*a && !*b)
+            return i;
+    }
+    return -1;
+}
+static void pg_par(int p, uint32_t k, int *t, int *v, int *i)
+{
+    static const char *const DN[2][4] = {{"Tune", "Decay", "Level", "Dly"}, {"Drive", "Rev", "Pan", "Attack"}};
+    static const char *const BN[2][4] = {{"Cutoff", "Reso", "EnvMod", "Decay"}, {"Accent", "Drive", "", ""}};
+    if (p < ACID_303A) {
+        *t = p == ACID_808 ? AT_808 : AT_909, *v = a_pgsnd[p];
+        *i = a_pidx(*t, *v, DN[a_pgset & 1][k]);
+    } else if (a_pgset && k >= 2u) {
+        *t = AT_MIX, *v = p, *i = k == 2u ? AM_DLY : AM_REV;
+    } else {
+        *t = AT_303, *v = p - ACID_303A, *i = a_pidx(AT_303, *v, BN[a_pgset & 1][k]);
+    }
+}
+UI_SMALL static void pg_key(int p, uint32_t k, uint32_t down)
+{
+    int w = (int)punch_key(k), bl = a_black(k), i;
+    if (!down)
+        return;
+    if (p < ACID_303A) {
+        if (bl >= 0)
+            acid_vmute(p, bl, !acid_vmuted(p, bl));
+        else if (w >= 0 && w < ACID_NDRUM)
+            a_pgsnd[p] = (uint8_t)w;
+        else if (w == 12)
+            for (i = 0; i < ACID_NDRUM; i++)
+                acid_vmute(p, i, 0);
+        else if (w == 15) {
+            if (acid_playing())
+                a_qmute ^= (uint8_t)(1u << p);
+            else
+                acid_mute(p, !acid_muted(p));
+        }
+        return;
+    }
+    {
+        int b = p - ACID_303A, pat = acid_pat(p);
+        switch (w) {
+        case 0:
+            if (acid_playing())
+                a_qmute ^= (uint8_t)(1u << p);
+            else
+                acid_mute(p, !acid_muted(p));
+            break;
+        case 1: acid_gen(b); ui_message("NEW LINE"); break;
+        case 2: acid_mutate(b); ui_message("MUTATED"); break;
+        case 3: {
+            int wi = a_pidx(AT_303, b, "Wave");
+            if (wi >= 0)
+                acid_param_set(AT_303, b, wi, !acid_param_get(AT_303, b, wi));
+            break;
+        }
+        case 4: case 5: case 6: case 7: {
+            static const int8_t D[4] = {-12, 12, -1, 1};
+            acid_transpose_set(b, pat, (int)clamp(acid_transpose(b, pat) + D[w - 4], -24, 24));
+            break;
+        }
+        default: break;
+        }
+    }
+}
+UI_SMALL static void pg_knob(int p, uint32_t k, int32_t s)
+{
+    int t, v, i;
+    ui.hot_col = (uint8_t)k;
+    ui.hot_t = 40;
+    pg_par(p, k, &t, &v, &i);
+    if (i >= 0) {
+        int mx = acid_param_max(t, v, i);
+        acid_param_set(t, v, i, acid_param_get(t, v, i) + (mx > 12 ? (int)accel(EN_K1 + k, s, mx) : (int)s));
+    }
+}
 /* ------------------------------------------------------------- keys --- */
 UI_SMALL static void a_drums_drop(int on)               /* DROP: the drums out while held, back as they were */
 {
@@ -187,8 +292,12 @@ UI_SMALL static void acid_key(uint32_t k, uint32_t down)
         ed_key(k, down);
         return;
     }
+    else if (a_page_part() >= 0) {
+        pg_key(a_page_part(), k, down);
+        return;
+    }
     if (bl >= 0) {                                    /* a drum sound muted / back, at once */
-        int kit = a_btn(B_SCL) ? 1 : 0;
+        int kit = 0;                                  /* (the 808's: on its page, SEL held) */
         if (down)
             acid_vmute(kit, bl, !acid_vmuted(kit, bl));
         return;
@@ -269,6 +378,10 @@ UI_SMALL static void acid_knob(uint32_t k, int32_t s)
         ed_knob(k, s);
         return;
     }
+    if (a_page_part() >= 0) {
+        pg_knob(a_page_part(), k, s);
+        return;
+    }
     ui.hot_col = (uint8_t)k;
     ui.hot_t = 40;
     a_knob_par(k, &t, &v, &i);
@@ -290,7 +403,7 @@ static void acid_input(uint32_t pressed, uint32_t home)
     int pos;
     {                                                 /* hold SEQ / ARP / GLO / EDIT + tap HOME: locked open, as MOSS's
                                                        * layers; HOME again, or that button tapped, unlocks */
-        static const uint8_t LB[4] = {B_SEQ, B_ARP, B_GLO, B_EDIT};
+        static const uint8_t LB[8] = {B_SEQ, B_ARP, B_GLO, B_EDIT, B_FX, B_SCL, B_ENV, B_LFO};
         if (a_lock != NB && (home == BT_TAP || ((pressed >> panel.btn[a_lock]) & 1u))) {
             if (a_lock == B_SEQ)
                 a_held = -1;
@@ -298,7 +411,7 @@ static void acid_input(uint32_t pressed, uint32_t home)
             pressed &= ~(1u << panel.btn[B_SEQ]);
             ui.force = 1;
         } else if (home == BT_TAP) {
-            for (k = 0; k < 4u; k++)
+            for (k = 0; k < 8u; k++)
                 if ((fm1_in.buttons >> panel.btn[LB[k]]) & 1u) {
                     a_lock = LB[k];
                     ui_message("LOCKED");
@@ -345,6 +458,10 @@ static void acid_input(uint32_t pressed, uint32_t home)
         }
         ui.force = 1;
     }
+    if (a_page_part() >= 0 && ((pressed >> panel.btn[B_OCTUP]) & 1u || (pressed >> panel.btn[B_OCTDN]) & 1u)) {
+        a_pgset = (uint8_t)!a_pgset;                  /* the part page's other four knobs */
+        ui.force = 1;
+    }
     if (a_editing() && ((pressed >> panel.btn[B_OCTUP]) & 1u || (pressed >> panel.btn[B_OCTDN]) & 1u)) {
         int nb = (acid_len(a_ed, acid_pat(a_ed)) + 15) / 16;
         a_bank = (uint8_t)clamp(a_bank + ((pressed >> panel.btn[B_OCTUP]) & 1u ? 1 : -1), 0, nb - 1);
@@ -359,6 +476,65 @@ static void acid_input(uint32_t pressed, uint32_t home)
 
 /* ----------------------------------------------------------- screen --- */
 static const char *const ACID_PART[ACID_NPARTS] = {"909", "808", "303 A", "303 B"};
+
+UI_SMALL static void pg_draw(int p, uint32_t *head, uint32_t *tiles, uint32_t *foot, tile_t *tl, char (*v)[10], char *sub)
+{
+    const char *lab[4], *val[4] = {v[0], v[1], v[2], v[3]};
+    int32_t ratio[4];
+    int i;
+    uint16_t col = TE_COL[p & 3];
+    if (p < ACID_303A) {
+        for (i = 0; i < ACID_NDRUM; i++) {
+            int m = acid_vmuted(p, i);
+            str_cpy(tl[i].lab, acid_dname(p, i), 8);
+            tl[i].bg = m ? TE_G2 : col, tl[i].fg = m ? TE_G3 : C_BLACK;
+            if (i == a_pgsnd[p])
+                tl[i].top = C_WHITE;
+        }
+        str_cpy(tl[12].lab, "all on", 8), tl[12].bg = TE_G1, tl[12].fg = TE_G4;
+        str_cpy(tl[15].lab, acid_muted(p) ? "muted" : "mute", 8);
+        tl[15].bg = acid_muted(p) ? TE_G2 : TE_DIM[p & 3], tl[15].fg = TE_G4;
+        if ((a_qmute >> p) & 1u)
+            tl[15].top = C_WHITE;
+        str_cpy(sub, acid_dname(p, a_pgsnd[p]), 40);
+    } else {
+        static const char *const L[8] = {"mute", "new", "mutate", "wave", "oct-", "oct+", "-1", "+1"};
+        int b = p - ACID_303A, tp = acid_transpose(b, acid_pat(p)), wi = a_pidx(AT_303, b, "Wave");
+        for (i = 0; i < 8; i++) {
+            str_cpy(tl[i].lab, L[i], 8);
+            tl[i].bg = TE_G1, tl[i].fg = col;
+        }
+        if (acid_muted(p))
+            str_cpy(tl[0].lab, "muted", 8), tl[0].bg = TE_G2, tl[0].fg = TE_G3;
+        else
+            tl[0].bg = col, tl[0].fg = C_BLACK;
+        if ((a_qmute >> p) & 1u)
+            tl[0].top = C_WHITE;
+        if (wi >= 0)
+            str_cpy(tl[3].lab, acid_param_get(AT_303, b, wi) ? "square" : "saw", 8);
+        sub[0] = 0;
+        if (tp) {
+            str_cpy(sub, tp > 0 ? "+" : "", 2);
+            fmt_int(sub + str_len(sub), tp);
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        int t, vv, pi;
+        pg_par(p, (uint32_t)i, &t, &vv, &pi);
+        if (pi < 0) {
+            lab[i] = "", v[i][0] = 0, ratio[i] = -1;
+            continue;
+        }
+        lab[i] = t == AT_MIX ? (pi == AM_DLY ? "Dly" : "Rev") : acid_param_name(t, vv, pi);
+        acid_param_fmt(t, vv, pi, v[i]);
+        ratio[i] = acid_param_get(t, vv, pi) * 1000 / (acid_param_max(t, vv, pi) ? acid_param_max(t, vv, pi) : 1);
+    }
+    if (a_lock == A_PGBTN[p])
+        str_cpy(sub + str_len(sub), " LOCK", 6);
+    layer_title(ACID_PART[p], sub, col, head);
+    tiles_draw(tl, tiles);
+    te_dials(184, (const char *const *)lab, val, ratio, 0x9A6Eu ^ (uint32_t)p * 31u ^ a_pgset * 7u ^ a_pgsnd[p & 1] * 131u, foot);
+}
 
 UI_SMALL static void ed_draw(uint32_t *head, uint32_t *tiles, uint32_t *foot, tile_t *tl, char (*v)[10], char *sub)
 {
@@ -450,6 +626,10 @@ static void acid_draw(void)
     memset(tl, 0, sizeof tl);
     if (a_editing() || a_held >= 0) {                 /* the step editor */
         ed_draw(&head, &tiles, &foot, tl, v, sub);
+        return;
+    }
+    if (a_page_part() >= 0) {                         /* a part page */
+        pg_draw(a_page_part(), &head, &tiles, &foot, tl, v, sub);
         return;
     }
     for (i = 0; i < ACID_NPARTS; i++) {               /* row 1: the parts, heard in their colour */

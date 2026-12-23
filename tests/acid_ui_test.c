@@ -106,7 +106,7 @@ int main(int argc, char **argv)
     key(black(7));
     check(!acid_vmuted(0, 7), "again: back");
     hold(B_SCL); key(black(0)); let(B_SCL); frame();
-    check(acid_vmuted(1, 0), "SEL + black key 1: the 808's BD");
+    check(acid_vmuted(1, 0), "SEL held (the 808's page) + black key 1: the 808's BD");
     hold(B_SCL); key(black(0)); let(B_SCL); frame();
 
     /* row 2 / 3: the line */
@@ -225,11 +225,41 @@ int main(int argc, char **argv)
     key(white(0));
     for (i = 0; i < 400 && a_qmute; i++) frame();
 
-    /* FX held: MOSS's punch-in over the acid */
-    hold(B_FX); fm1_in.notes |= 1u << white(0); frames(3);
-    check(punch.req == 0 || punch.cur == 0, "FX held + key: the punch-in effect (not an acid key)");
-    fm1_in.notes &= ~(1u << white(0)); let(B_FX); frames(3);
-    check(!acid_muted(ACID_909) && !a_qmute, "(the 909 not muted by it)");
+    /* the part pages: FX 909, SEL 808, ENV 303 A, LFO 303 B */
+    hold(B_FX); frame();
+    check(a_page_part() == ACID_909, "FX held: the 909's page");
+    key(black(7));
+    check(acid_vmuted(0, 7), "909 page: black key 8 mutes CH");
+    key(white(1));
+    check(a_pgsnd[0] == 1, "909 page: white key 2 puts the knobs on SD");
+    {
+        int ti = a_pidx(AT_909, 1, "Tune"), t0 = acid_param_get(AT_909, 1, ti);
+        knob(EN_K1, 5);
+        check(ti >= 0 && acid_param_get(AT_909, 1, ti) > t0, "909 page: KNOB 1 = SD's tune");
+    }
+    ppm("acid-page-909");
+    key(white(12));
+    check(!acid_vmuted(0, 7), "909 page: ALL ON");
+    let(B_FX); frame();
+    check(a_page_part() < 0, "FX let go: back");
+    hold(B_LFO); frame();
+    check(a_page_part() == ACID_303B, "LFO held: 303 B's page");
+    {
+        int c0 = acid_param_get(AT_303, 1, 0), wi = a_pidx(AT_303, 1, "Wave"), w0 = acid_param_get(AT_303, 1, wi);
+        knob(EN_K1, 6);
+        check(acid_param_get(AT_303, 1, 0) > c0, "303 B page: KNOB 1 = its cutoff (whatever 303 ALGORITHM picked)");
+        key(white(3));
+        check(acid_param_get(AT_303, 1, wi) == !w0, "303 B page: key 4 = WAVE");
+        tap(B_OCTUP);
+        check(a_pgset == 1, "OCT+: the other four knobs");
+        ppm("acid-page-303b");
+        tap(B_OCTUP);
+    }
+    let(B_LFO); frame();
+    hold(B_ENV); frame(); tap(B_HOME); let(B_ENV); frames(2);
+    check(a_page_part() == ACID_303A, "ENV held + HOME: 303 A's page locked");
+    tap(B_HOME);
+    check(a_page_part() < 0, "HOME: unlocked");
 
     /* random use: every draw stays on the screen (lcd_blit asserts), nothing stuck */
     {
@@ -243,7 +273,7 @@ int main(int argc, char **argv)
             case 2: knob(EN_K1 + (r >> 3) % 4u, (int32_t)((r >> 6) % 9u) - 4); break;
             case 3: knob(EN_ALGO, (r >> 3) & 1u ? 1 : -1); break;
             case 4: if (!((r >> 3) % 8u)) tap(B_HOME); else frame(); break;
-            case 5: { static const uint8_t H[4] = {B_ARP, B_GLO, B_SEQ, B_SCL}; fm1_in.buttons ^= BT(H[(r >> 3) & 3u]); frame(); break; }
+            case 5: { static const uint8_t H[4] = {B_ARP, B_FX, B_SEQ, B_LFO}; fm1_in.buttons ^= BT(H[(r >> 3) & 3u]); frame(); break; }
             default: frame(); break;
             }
         }
