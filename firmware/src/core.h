@@ -411,6 +411,7 @@ static int trk_silent(const track_t *t)
 #include "acid/acid.h"
 #endif
 static volatile uint8_t acid_on;  /* ACID mode: the render is X0X's, the keys and knobs ui_acid.c's */
+static volatile uint8_t midi_on;  /* MIDI mode (ui_midi.c): the FM-1 only a controller, silent, MOSS's song untouched */
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")   /* slot store before the index update */
 static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIMER5 ISR in main.c) */
 /* Two early failed boots -> USB recovery; recovery reset -> mask-ROM UBOOT. */

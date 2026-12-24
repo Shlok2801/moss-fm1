@@ -61,6 +61,7 @@ static uint32_t enc_hold;
  * the knobs. KNOB 1..4 = CC 20..23, SELECT 24, ALGORITHM 25, PRESETS 26; turning right n detents sends n (1..63),
  * left n sends 128 - n (65..127). What the knob does on the FM-1 is unchanged */
 #define KNOB_CC_CH 15u
+static uint8_t knob_abs[NE];                 /* MIDI mode: each knob's value 0..127 (absolute CCs there) */
 UI_SMALL static void knob_cc_out(uint32_t role, int32_t s)
 {
     uint32_t cc = role >= EN_K1 ? 20u + role - EN_K1 : 24u + role, v;
@@ -69,6 +70,12 @@ UI_SMALL static void knob_cc_out(uint32_t role, int32_t s)
     if (s < -63)
         s = -63;
     v = s > 0 ? (uint32_t)s : 128u - (uint32_t)-s;
+    if (midi_on) {                                 /* (MOSS v3) MIDI mode: absolute, as any controller (a DAW learns
+                                                    * it as a plain knob) */
+        int32_t a = (int32_t)knob_abs[role] + s;
+        knob_abs[role] = (uint8_t)(a < 0 ? 0 : a > 127 ? 127 : a);
+        v = knob_abs[role];
+    }
     fm1_irq_off();                                 /* (the ring's writer is the audio ISR otherwise) */
     midi_out_event(0x0Bu | (0xB0u | KNOB_CC_CH) << 8 | cc << 16 | v << 24);
     fm1_irq_on();

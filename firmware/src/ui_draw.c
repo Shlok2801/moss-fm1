@@ -1055,6 +1055,9 @@ static int perf_shown(void);
 #if MOSS_ACID
 static void acid_input(uint32_t pressed, uint32_t home), acid_draw(void), acid_mode_set(int on);   /* (MOSS v3) ui_acid.c */
 static uint32_t acid_keys_lit(void);
+static void midi_input(uint32_t pressed, uint32_t home), midi_draw(void), fm1_mode_set(int m);   /* ui_midi.c */
+static int fm1_mode(void);
+static uint8_t midi_shown_last;
 static void acid_btn_leds(uint8_t *nl);
 static uint8_t acid_shown_last;
 #endif
@@ -1091,6 +1094,19 @@ UI_SMALL static void ui_draw(void)
         ui_timers();
         ui.force = 0;
         return;
+    }
+    if (midi_on && !ui.menu) {                          /* (MOSS v3) MIDI mode's screen */
+        midi_draw();
+        ui_timers();
+        ui.force = 0;
+        return;
+    }
+    if (midi_on)
+        midi_shown_last = 0;
+    if (midi_shown_last && !midi_on) {
+        midi_shown_last = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.force = 1;
     }
     if (acid_on)
         acid_shown_last = 0;                            /* (the menu over it: drawn whole again after) */

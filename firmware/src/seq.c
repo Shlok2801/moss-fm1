@@ -43,7 +43,7 @@ static const uint16_t SCALE_MASK[] = {
 #define KB_SILENT 255u
 static uint32_t kb_prev;
 /* per key: what its press started, so its release ends the same (whatever the layer or track is now) */
-enum { KS_NONE, KS_NOTE, KS_DRUM, KS_ROLL, KS_ERASE, KS_FX, KS_UI, KS_MOD };   /* KS_MOD: a chord modifier (2.4) */
+enum { KS_NONE, KS_NOTE, KS_DRUM, KS_ROLL, KS_ERASE, KS_FX, KS_UI, KS_MOD, KS_MIDI };   /* KS_MIDI: MIDI mode's note */   /* KS_MOD: a chord modifier (2.4) */
 static uint8_t kb_kind[27], kb_trk[27], kb_n[27], kb_nt[27][4], kb_root[27];   /* kb_root: a chord key's note (CHORD+) */
 static int8_t kb_oct[27];                   /* the octave buttons when the key went down (arp_add: held_key, #191) */
 static uint8_t last_note = 60;
@@ -170,6 +170,10 @@ static volatile uint8_t kb_grid;
 #define KB_PERF (LY_COUNT + 1u)
 static volatile uint8_t kb_perf;
 #define KB_ACID (LY_COUNT + 2u)  /* (MOSS v3) ACID mode's keys (ui_acid.c) */
+#define KB_MIDI (LY_COUNT + 3u)  /* (MOSS v3) MIDI mode's keys, for its screen (ui_midi.c) */
+static volatile int8_t midi_oct;  /* MIDI mode: the keys' octave shift (OCT- / OCT+) */
+#define MIDI_CH 0u                /* MIDI mode: the keys on channel 1 */
+#define MIDI_VEL 100u
 /* the keys of the layers the UI handles (steps, key, mix): key k down / up, in order */
 #define LKQ 16u
 static volatile uint16_t lk_q[LKQ];
@@ -2243,6 +2247,15 @@ static void key_down(uint32_t k)
     kb_trk[k] = (uint8_t)sel;
     kb_n[k] = 0;
 #if MOSS_ACID
+    if (midi_on) {                                    /* (MOSS v3) MIDI mode: the key goes out as a note, nothing sounds */
+        int32_t n = 53 + (int32_t)k + 12 * midi_oct;  /* key 0 = F3 */
+        n = n < 0 ? 0 : n > 127 ? 127 : n;
+        kb_kind[k] = KS_MIDI;
+        kb_nt[k][0] = (uint8_t)n;
+        midi_out_event(0x09u | (0x90u | MIDI_CH) << 8 | (uint32_t)n << 16 | MIDI_VEL << 24);
+        lk_push(KB_MIDI, k, 1);
+        return;
+    }
     if (acid_on) {                                    /* (MOSS v3) ACID mode: every key is ui_acid.c's (FX held too:
                                                        * there it is the 909's page) */
         kb_kind[k] = KS_UI;
@@ -2396,6 +2409,10 @@ static void key_up(uint32_t k)
         return;
     case KS_UI:
         lk_push(kb_nt[k][0], k, 0);
+        return;
+    case KS_MIDI:                                   /* (MOSS v3) MIDI mode: its note off (the note it sent) */
+        midi_out_event(0x08u | (0x80u | MIDI_CH) << 8 | (uint32_t)kb_nt[k][0] << 16);
+        lk_push(KB_MIDI, k, 0);
         return;
     case KS_MOD:                                    /* a CHORD+ modifier let go: the chords held change back */
         chord_revoice(kb_trk[k]);
@@ -3387,7 +3404,7 @@ static void events_block(uint32_t n)
 {
     uint32_t i, pr, adv;
 #if MOSS_ACID
-    if (acid_on && transport_req != 2u)             /* (MOSS v3) ACID mode: MOSS's sequencer stays stopped (a MIDI
+    if ((acid_on || midi_on) && transport_req != 2u)             /* (MOSS v3) ACID mode: MOSS's sequencer stays stopped (a MIDI
                                                      * START too); the keys still come in, to ui_acid.c */
         transport_req = song.playing ? 2u : 0u;
 #endif

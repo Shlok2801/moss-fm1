@@ -71,6 +71,7 @@
 #include "ui_menu.c"
 #include "ui_input.c"
 #include "ui_acid.c"          /* (MOSS v3) ACID mode: its screen, keys and knobs */
+#include "ui_midi.c"          /* (MOSS v3) MIDI mode: the FM-1 as a controller */
 #ifndef FELUCCA_FLASH
 #define FELUCCA_FLASH 1          /* flash driver + storage.c */
 #endif

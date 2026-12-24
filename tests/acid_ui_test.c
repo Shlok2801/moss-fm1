@@ -10,6 +10,7 @@
 #define UI_PAGES_HARNESS_ONLY 1
 #include "ui_pages_test.c"
 #include "../firmware/src/ui_acid.c"
+#include "../firmware/src/ui_midi.c"
 
 static double rms_blocks(uint32_t nb)                /* the mix out, nb blocks */
 {
@@ -355,12 +356,64 @@ int main(int argc, char **argv)
 
     /* back to MOSS */
     ui.menu = 1; ui.menu_sel = MI_ACID; ui.force = 1; frame();
-    tap(B_OCTUP);
-    check(!acid_on && !acid_playing(), "menu > ACID MODE again: MOSS, the acid stopped");
+    knob(EN_K3, -1);
+    check(!acid_on && !midi_on && !acid_playing(), "menu > MODE, left from ACID: MOSS, the acid stopped");
     frames(3);
     ppm("acid-back-to-moss");
     transport_req = 1; frames(3);
     check(song.playing, "MOSS plays again");
+    /* MIDI mode: a controller; nothing sounds, MOSS's song untouched */
+    transport_req = 2; frames(3);
+    {
+        static track_t trk_was[NTRK];
+        static int16_t g_was[G_COUNT];
+        uint32_t w0, p;
+        int note = 0, cc = 0, btn = 0;
+        memcpy(trk_was, trk, sizeof trk);
+        memcpy(g_was, song.g, sizeof g_was);
+        transport_req = 1; frames(3);
+        ui.menu = 1; ui.menu_sel = MI_ACID; ui.force = 1; frame();
+        knob(EN_K3, -1);                             /* (KNOB 3 is the SEQ section's third row) */
+        check(midi_on && !acid_on && !ui.menu, "menu > SEQ > MODE, left from MOSS: MIDI mode");
+        frames(3);
+        check(!song.playing, "MIDI mode: MOSS stopped");
+        usb.config = 1;
+        w0 = mo_w;
+        key(white(0));
+        tap(B_OCTUP);
+        key(0);
+        knob(EN_K2, 5);
+        tap(B_GLO);
+        for (p = w0; p != mo_w; p++) {
+            uint32_t q = midi_out_q[p % MQ];
+            if (q == (0x09u | 0x90u << 8 | 53u << 16 | 100u << 24)) note |= 1;
+            if (q == (0x09u | 0x90u << 8 | 65u << 16 | 100u << 24)) note |= 2;
+            if (q == (0x0Bu | 0xBFu << 8 | 21u << 16 | 69u << 24)) cc = 1;
+            if (q == (0x0Bu | 0xBFu << 8 | 35u << 16 | 127u << 24)) btn |= 1;
+            if (q == (0x0Bu | 0xBFu << 8 | 35u << 16 | 0u << 24)) btn |= 2;
+        }
+        mo_r = mo_w;
+        usb.config = 0;
+        check(note == 3, "a key: note F3 on channel 1; OCT+ then: F4");
+        check(cc, "KNOB 2 right 5 from the middle: CC 21 = 69 (absolute)");
+        check(btn == 3, "GLO: CC 35 = 127 pressed, 0 let go");
+        check(rms_blocks(300) < 50.0, "MIDI mode: silent");
+        fm1_in.notes = 1u << white(3) | 1u << 6; frames(4); ppm("midi-mode"); fm1_in.notes = 0; frames(2);
+        ui.menu = 1; ui.menu_sel = MI_ACID; ui.force = 1; frame();
+        tap(B_OCTUP);
+        check(!midi_on && !acid_on, "MODE again (OCT+): MOSS");
+        {
+            int same = 1, t, gi;
+            for (t = 0; t < NTRK; t++)
+                same &= !memcmp(trk_was[t].p, trk[t].p, sizeof trk[t].p) &&
+                        !memcmp(trk_was[t].step, trk[t].step, sizeof trk[t].step) &&
+                        !memcmp(trk_was[t].dstep, trk[t].dstep, sizeof trk[t].dstep);
+            for (gi = 0; gi < G_COUNT; gi++)
+                if (g_was[gi] != song.g[gi]) { printf("ui:   (g[%d] %d -> %d)\n", gi, g_was[gi], song.g[gi]); same = 0; }
+            check(same, "MOSS's sounds, steps and song settings exactly as before MIDI mode");
+        }
+        midi_oct = 0;
+    }
     printf("acid ui: %s\n", fails ? "FAIL" : "PASS");
     return fails != 0;
 }

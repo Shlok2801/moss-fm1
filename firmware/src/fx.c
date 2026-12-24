@@ -1189,6 +1189,8 @@ static void mix_block(int32_t *out, uint32_t n)
     }
     events_block(n);
 #if MOSS_ACID
+    if (midi_on)                                        /* MIDI mode: nothing sounds (the effects' tails fade out) */
+        goto acid_mixed;
     if (acid_on) {                                      /* X0X's parts in place of MOSS's tracks; MOSS's effects after */
         acid_tempo((uint32_t)song.g[G_BPM] * 10u);
         acid_render(mix_l, mix_r, acc[0].sd, acc[0].sr, n);

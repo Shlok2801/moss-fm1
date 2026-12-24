@@ -262,7 +262,13 @@ UI_SMALL static void ui_leds(void)
     keys = keys_lit();
     guide = (keys_guide() | keys_notes_dim()) & ~keys;
 #if MOSS_ACID
-    if (acid_on) {
+    if (midi_on) {                                 /* MIDI mode: the keys held, the buttons held */
+        keys = fm1_in.notes;
+        guide = 0;
+        for (k = 0; k < NB; k++)
+            if ((fm1_in.buttons >> panel.btn[k]) & 1u)
+                led_put(nl, panel.btn[k], 1);
+    } else if (acid_on) {
         keys = acid_keys_lit();
         guide = (1u << key_of_white(0) | 1u << key_of_white(4) | 1u << key_of_white(8) | 1u << key_of_white(12)) & ~keys;
     }
@@ -1177,6 +1183,10 @@ UI_SMALL static void ui_input(void)
         return;
     }
 #if MOSS_ACID
+    if (midi_on) {                                      /* (MOSS v3) MIDI mode: a controller (ui_midi.c) */
+        midi_input(pressed, home);
+        return;
+    }
     if (acid_on) {                                      /* (MOSS v3) ACID mode: its own keys and knobs (ui_acid.c) */
         acid_input(pressed, home);
         return;
