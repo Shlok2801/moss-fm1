@@ -498,6 +498,11 @@ UI_SMALL static void project_new(void)
     TDRUM->p[P_E0] = DRUM_DEFAULT_KIT;
     memset(drum_tune, 0, sizeof drum_tune);             /* (2.7) every drum sound as the kit has it */
     memset(drum_dec, 0, sizeof drum_dec);
+    memset(drum_sdly, 0, sizeof drum_sdly);             /* (MOSS) the per-drum sends back to KIT, swing to FOLLOW */
+    memset(drum_srev, 0, sizeof drum_srev);
+    memset(drum_sswg, 0, sizeof drum_sswg);
+    for (i = 0; i < NTRK; i++)                          /* (MOSS v2) every track on its own pattern again */
+        pat_req[i] = 0, pat_cur[i] = -1;
     drum_mute = 0;                                      /* (2.6: the live mutes) */
     for (i = 0; i < G_COUNT; i++)
         if (i != G_SLOT && i != G_DRCH && i != G_SYNC && i != G_MIDI && i != G_ROUTE && (i < G_CH1 || i > G_CHOTH) &&
