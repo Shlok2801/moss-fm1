@@ -79,9 +79,12 @@ static void cq_run(void)
 
 /* ---------------------------------------------------------------- sequencer sink (ISR) --- */
 static volatile uint8_t hit_v[NKIT][NDRUM];       /* each drum track's last hit, 255 = accented (the UI decays it) */
+static volatile uint8_t hold_dacc;               /* (MOSS) a drum page's ACCENT held: that kit's hits accented */
 static int s_drum(void *x, int kit, int v, float vel)
 {
     (void)x;
+    if ((hold_dacc >> (kit & 1)) & 1u)
+        vel = 1.0f;
     if ((unsigned)kit < NKIT && (unsigned)v < NDRUM)
         hit_v[kit][v] = (uint8_t)(vel >= 0.999f ? 255 : (int)(vel * 255.0f));
     if (kit == 0)
@@ -268,6 +271,11 @@ void acid_hold_b(int b, int what, int on)          /* one 303 (b 0 / 1); hold_ac
     volatile uint8_t *h = what == AH_ACC ? &hold_acc : &hold_slide;
     uint8_t bit = (uint8_t)(1u << (b & 1));
     *h = (uint8_t)(on ? *h | bit : *h & ~bit);
+}
+void acid_hold_kit(int kit, int on)
+{
+    uint8_t bit = (uint8_t)(1u << (kit & 1));
+    hold_dacc = (uint8_t)(on ? hold_dacc | bit : hold_dacc & ~bit);
 }
 void acid_hold(int what, int on)                  /* both 303s */
 {

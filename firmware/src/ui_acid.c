@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* (MOSS v3) ACID mode: X0X's 909, 808 and two 303s (firmware/src/acid) as one PERFORM screen: built-in grooves,
+/* (MOSS v3) ACID mode: X0X's 909, 808 and two 303s (firmware/src/acid) as one PERFORM screen: a starting beat,
  * TB-3PO lines, no step editing. A live instrument: nothing here is saved (MOSS's song is untouched).
  * Menu (HOME held) > SEQ > KNOB 3 (ACID MODE) switches between MOSS and ACID.
  *
@@ -11,7 +11,7 @@
  *                                                            every part's delay / reverb send full)
  *                row 4  ACCENT | SLIDE | DRIVE | DROP       (every 303 note accented / slid, the 303s driven,
  *                                                            the drums out)
- *                (NEW, MUTATE, transpose: the 303 pages; the grooves: the drum pages)
+ *                (NEW, MUTATE, transpose: the 303 pages)
  *   black keys   the 909's 11 sounds muted / back at once (SEL held: the 808's)
  *   KNOB 1..4    CUTOFF RESO ENVMOD DECAY of the 303 picked, always
  *     ARP held   DENSITY SCALE ROOT RANGE (TB-3PO: the line made again as they turn)
@@ -27,8 +27,8 @@
  *     KNOB 1 LENGTH, KNOB 2 SWING (no step held); OCT- / OCT+: steps 1-16, 17-32 ... of a longer pattern
  *   PART PAGES: hold FX (909), SEL (808), ENV (303 A) or LFO (303 B) for that part alone (let go: back)
  *     drums  black keys: each sound muted / back; white keys 1..11: the sound the knobs play with;
- *            key 13 ALL ON (every sound back), keys 14 / 15 GROOVE < / > (both kits, at the bar), key 16 the part
- *            muted / back (at the bar)
+ *            key 13 ALL ON (every sound back), key 14 ACCENT (held: every hit of the kit accented), key 15 CLEAR
+ *            (twice: the picked sound's hits gone), key 16 the part muted / back (at the bar)
  *            knobs TUNE DECAY LEVEL DLY of the sound (OCT+ / OCT-: DRIVE REV PAN ATTACK)
  *            key 12 SOLO (held: only that sound of the kit)
  *     303    keys 1..4 MUTE (at the bar), NEW, MUTATE, WAVE (saw / square); 5..8 OCT-, OCT+, -1, +1;
@@ -36,7 +36,8 @@
  *            knobs CUTOFF RESO ENVMOD DECAY of that 303 (OCT+ / OCT-: ACCENT DRIVE DLY REV)
  *     (in ACID, FX is the 909's page: MOSS's punch-ins are not on the keys here)
  *   Hold SEQ, ARP, GLO, EDIT, FX, SEL, ENV or LFO and tap HOME: locked open (hands free); HOME again or that button unlocks
- *   NEW / MUTATE write over a 303's line, a GROOVE key goes to another groove (the edits stay in that one) */
+ *   NEW / MUTATE write over a 303's line
+ *   REC held 2 s: CLEAR. The main screen: every part empty; the step editor or a part page: that part only */
 static int acid_core1_job_ok;
 int acid_core1_run(void (*fn)(uint32_t), uint32_t arg)   /* (acid.h) the 808 on the second core, as X0X */
 {
@@ -46,7 +47,9 @@ int acid_core1_run(void (*fn)(uint32_t), uint32_t arg)   /* (acid.h) the 808 on 
 int acid_core1_wait(void) { return acid_core1_job_ok ? cpu1_wait() : 1; }
 
 static uint8_t a_b = 0;                          /* the 303 picked: 0 A, 1 B */
-static uint8_t a_groove;                          /* the groove (pattern) asked for */
+static uint8_t a_arm;                             /* a drum page's CLEAR pressed once (part + 1), till a_arm_ms */
+static uint32_t a_arm_ms, a_rec_ms;               /* ... ; REC held since (0: not held) */
+static uint8_t a_rec_done;
 static uint8_t a_qmute, a_drop, a_drive, a_drv_was[2];   /* mutes waiting for the bar; DROP held (the drums' mutes
                                                    * before it, +1); DRIVE held, the drives before it */
 static uint16_t a_down;                           /* rows 2..4's keys held (bit 0 KICK OUT .. 11 DROP) */
@@ -213,8 +216,12 @@ static uint8_t pgw_drv[2], pgw_open[2][2], pgw_tp[2], pgw_send[2][2], pgw_cut[2]
 static uint16_t pgw_solo[2];                      /* SOLO: the kit's sound mutes before it */
 UI_SMALL static void pg_hold(int p, int w, int on)
 {
-    if (p < ACID_303A) {                          /* drums: key 12 SOLO */
+    if (p < ACID_303A) {                          /* drums: key 12 SOLO, key 14 ACCENT */
         int i;
+        if (w == 13) {
+            acid_hold_kit(p, on);
+            return;
+        }
         if (w != 11)
             return;
         for (i = 0; i < ACID_NDRUM; i++) {
@@ -272,7 +279,7 @@ UI_SMALL static void pg_hold(int p, int w, int on)
 UI_SMALL static void pg_key(int p, uint32_t k, uint32_t down)
 {
     int w = (int)punch_key(k), bl = a_black(k), i;
-    if (w >= 0 && (p < ACID_303A ? w == 11 : w >= 8)) {   /* a held key */
+    if (w >= 0 && (p < ACID_303A ? w == 11 || w == 13 : w >= 8)) {   /* a held key */
         if (down && !a_pgh[w]) {
             a_pgh[w] = (uint8_t)(p + 1);
             pg_hold(p, w, 1);
@@ -289,10 +296,18 @@ UI_SMALL static void pg_key(int p, uint32_t k, uint32_t down)
         else if (w == 12)
             for (i = 0; i < ACID_NDRUM; i++)
                 acid_vmute(p, i, 0);
-        else if (w == 13 || w == 14) {                 /* the groove, both kits, at the bar */
-            a_groove = (uint8_t)((a_groove + (w == 14 ? 1u : ACID_NGROOVES - 1u)) % ACID_NGROOVES);
-            acid_cue(ACID_909, a_groove);
-            acid_cue(ACID_808, a_groove);
+        else if (w == 14) {                            /* CLEAR: the picked sound's hits (twice within 1.5 s) */
+            if (a_arm == p + 1 && fm1_ms - a_arm_ms < 1500u) {
+                int st, pat = acid_pat(p);
+                for (st = 0; st < acid_len(p, pat); st++)
+                    if (acid_dhit(p, pat, a_pgsnd[p], st))
+                        acid_dflip(p, pat, a_pgsnd[p], st);
+                a_arm = 0;
+                ui_message("SOUND CLEARED");
+            } else {
+                a_arm = (uint8_t)(p + 1), a_arm_ms = fm1_ms;
+                ui_say("AGAIN: ", "CLEAR");
+            }
         }
         else if (w == 15) {
             if (acid_playing())
@@ -568,6 +583,23 @@ static void acid_input(uint32_t pressed, uint32_t home)
         a_qmute = 0;
     }
     a_lastpos = (int8_t)pos;
+    if ((fm1_in.buttons >> panel.btn[B_REC]) & 1u) {  /* REC held 2 s: CLEAR (every part, or the one edited / paged) */
+        if (!a_rec_ms)
+            a_rec_ms = fm1_ms | 1u;
+        else if (!a_rec_done && fm1_ms - a_rec_ms >= 2000u) {
+            int one = a_editing() ? a_ed : a_page_part(), q;
+            for (q = 0; q < ACID_NPARTS; q++)
+                if (one < 0 || q == one)
+                    acid_clear(q, acid_pat(q));
+            a_held = -1;
+            a_rec_done = 1;
+            ui_message(one < 0 ? "ALL CLEARED" : "PART CLEARED");
+            ui.force = 1;
+        }
+    } else {
+        a_rec_ms = 0;
+        a_rec_done = 0;
+    }
     if ((pressed >> panel.btn[B_PLAY]) & 1u) {
         acid_play(!acid_playing());
         ui.force = 1;
@@ -686,19 +718,15 @@ UI_SMALL static void pg_draw(int p, uint32_t *head, uint32_t *tiles, uint32_t *f
         str_cpy(tl[11].lab, "solo", 8);
         tl[11].bg = a_pgh[11] ? C_WHITE : TE_DIM[p & 3], tl[11].fg = a_pgh[11] ? C_BLACK : TE_G4;
         str_cpy(tl[12].lab, "all on", 8), tl[12].bg = TE_G1, tl[12].fg = TE_G4;
-        str_cpy(tl[13].lab, "groove<", 8), tl[13].bg = TE_G1, tl[13].fg = col;
-        str_cpy(tl[14].lab, "groove>", 8), tl[14].bg = TE_G1, tl[14].fg = col;
+        str_cpy(tl[13].lab, "accent", 8);
+        tl[13].bg = a_pgh[13] ? C_WHITE : TE_DIM[p & 3], tl[13].fg = a_pgh[13] ? C_BLACK : TE_G4;
+        str_cpy(tl[14].lab, "clear", 8), tl[14].bg = TE_G1, tl[14].fg = TE_RED;
         str_cpy(tl[15].lab, acid_muted(p) ? "muted" : "mute", 8);
         tl[15].bg = acid_muted(p) ? TE_G2 : TE_DIM[p & 3], tl[15].fg = TE_G4;
         if ((a_qmute >> p) & 1u)
             tl[15].top = C_WHITE;
         str_cpy(sub, acid_dname(p, a_pgsnd[p]), 40);
-        str_cpy(sub + str_len(sub), " ", 2);
-        str_cpy(sub + str_len(sub), acid_groove_name(acid_pat(p)), 10);
-        if (acid_cued(p) >= 0) {
-            str_cpy(sub + str_len(sub), ">", 2);
-            str_cpy(sub + str_len(sub), acid_groove_name(acid_cued(p)), 10);
-        }
+
     } else {
         static const char *const L[8] = {"mute", "new", "mutate", "wave", "oct-", "oct+", "-1", "+1"};
         int b = p - ACID_303A, tp = acid_transpose(b, acid_pat(p)), wi = a_pidx(AT_303, b, "Wave");
@@ -856,13 +884,9 @@ static void acid_draw(void)
         tl[4 + i].bg = on ? C_WHITE : i < 4 ? TE_G1 : i < 8 ? TE_DIM[0] : TE_DIM[2 + a_b];
         tl[4 + i].fg = on ? C_BLACK : i < 4 ? TE_COL[0] : TE_G4;
     }
-    /* the sub line: the 303 picked, the groove (and the one waiting), the transpose, the sounds muted */
+    /* the sub line: the 303 picked, its transpose, the sounds muted */
     str_cpy(sub, a_b ? "B " : "A ", sizeof sub);
-    str_cpy(sub + str_len(sub), acid_groove_name(acid_pat(ACID_909)), 10);
-    if (acid_cued(ACID_909) >= 0) {
-        str_cpy(sub + str_len(sub), ">", 2);
-        str_cpy(sub + str_len(sub), acid_groove_name(acid_cued(ACID_909)), 10);
-    }
+
     if (tp) {
         str_cpy(sub + str_len(sub), tp > 0 ? " +" : " ", 3);
         fmt_int(sub + str_len(sub), tp);

@@ -136,16 +136,17 @@ int main(int argc, char **argv)
         fm1_in.notes &= ~(1u << white(9) | 1u << white(10)); frame();
         check(acid_param_get(AT_303, 0, 0) == c0 && acid_param_get(AT_MIX, ACID_909, AM_DLY) == d0, "let go: cutoff and sends back");
     }
-    /* the grooves: on the drum pages now */
+    /* drum page: CLEAR (twice) the picked sound */
     hold(B_FX); frame();
-    for (i = 0; i < 400 && acid_pos(ACID_909) != 4; i++) frame();
-    key(white(14));
-    check(acid_cued(ACID_909) == 1 && acid_cued(ACID_808) == 1, "909 page, key 15 (GROOVE >): MINIMAL waits for the bar");
-    for (i = 0; i < 400 && acid_cued(ACID_909) >= 0; i++) frame();
-    check(acid_pat(ACID_909) == 1 && acid_pat(ACID_303A) == 0, "at the bar: the drums change, the 303s keep their line");
-    key(white(13));
-    for (i = 0; i < 400 && acid_cued(ACID_909) >= 0; i++) frame();
-    check(acid_pat(ACID_909) == 0, "key 14 (GROOVE <): CLASSIC again");
+    key(white(0));                                   /* the knobs (and CLEAR) on BD */
+    {
+        int pat = acid_pat(ACID_909), j, n = 0;
+        key(white(14));
+        check(acid_dhit(0, pat, 0, 0), "909 page, CLEAR once: armed only (AGAIN)");
+        key(white(14));
+        for (j = 0; j < 16; j++) n += acid_dhit(0, pat, 0, j);
+        check(n == 0 && acid_dhit(0, pat, 7, 0) == acid_dhit(0, pat, 7, 0), "CLEAR again: BD's hits gone");
+    }
     let(B_FX); frame();
     /* NEW / MUTATE: on the 303 pages */
     {
@@ -303,6 +304,34 @@ int main(int argc, char **argv)
     check(a_page_part() == ACID_303A, "ENV held + HOME: 303 A's page locked");
     tap(B_HOME);
     check(a_page_part() < 0, "HOME: unlocked");
+
+    /* REC held 2 s: clear (in the editor: that part; on the main screen: everything) */
+    hold(B_SEQ); frame();
+    knob(EN_ALGO, 3);
+    hold(B_REC); frames(2);
+    {
+        uint32_t t0 = fm1_ms;
+        while (fm1_ms - t0 < 2300u) frame();
+    }
+    let(B_REC); let(B_SEQ); frame();
+    {
+        int j, notes = 0, hits = 0;
+        for (j = 0; j < 16; j++) notes += acid_bgate(1, acid_pat(ACID_303B), j) != AG_REST, hits += acid_dhit(0, acid_pat(ACID_909), 7, j);
+        check(notes == 0 && hits > 0, "SEQ (303 B) + REC 2 s: 303 B cleared, the 909 kept");
+    }
+    hold(B_REC);
+    {
+        uint32_t t0 = fm1_ms;
+        while (fm1_ms - t0 < 2300u) frame();
+    }
+    let(B_REC); frame();
+    {
+        int j, any = 0, q;
+        for (q = 0; q < 2; q++)
+            for (j = 0; j < 16; j++) any += acid_dhit(q, acid_pat(q), 7, j) + acid_dhit(q, acid_pat(q), 0, j);
+        for (j = 0; j < 16; j++) any += acid_bgate(0, acid_pat(ACID_303A), j) != AG_REST;
+        check(!any, "main screen + REC 2 s: everything cleared");
+    }
 
     /* random use: every draw stays on the screen (lcd_blit asserts), nothing stuck */
     {
