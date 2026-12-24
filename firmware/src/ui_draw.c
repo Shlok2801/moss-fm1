@@ -1054,6 +1054,8 @@ static uint8_t perf_on, perf_shown_last, perf_brk, perf_dt;   /* (MOSS) PERFORM 
 static int perf_shown(void);
 #if MOSS_ACID
 static void acid_input(uint32_t pressed, uint32_t home), acid_draw(void), acid_mode_set(int on);   /* (MOSS v3) ui_acid.c */
+static uint32_t acid_keys_lit(void);
+static void acid_btn_leds(uint8_t *nl);
 static uint8_t acid_shown_last;
 #endif
 static void perf_draw(void);   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */

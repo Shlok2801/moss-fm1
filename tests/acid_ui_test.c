@@ -221,6 +221,13 @@ int main(int argc, char **argv)
         a = acid_dacc(0, pat, 9);
         hold(B_ENV); key(white(9)); let(B_ENV); frame();
         check(acid_dacc(0, pat, 9) == !a, "909: ENV + key: accent");
+        {
+            uint32_t m = acid_keys_lit(), want = 0, j;
+            for (j = 0; j < 16u; j++)
+                if (acid_dhit(0, pat, 1, (int)j) && (int)j != acid_pos(ACID_909))
+                    want |= 1u << white((int)j);
+            check((m & want) == want && (m >> black(1) & 1u), "909 edit: SD's steps lit, its black key lit");
+        }
         knob(EN_K1, -4);
         check(acid_len(ACID_909, pat) == 12, "KNOB 1: length 12");
         knob(EN_K1, 4);

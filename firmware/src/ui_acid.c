@@ -604,6 +604,68 @@ static void acid_input(uint32_t pressed, uint32_t home)
             acid_knob(k, s);
 }
 
+
+/* ------------------------------------------------------------- the lights (ui_input.c ui_leds) --- */
+/* the keys lit: the step editor, the steps that play (the part edited; drums: the sound picked, and its black key),
+ * the step playing blinking through them; a part page, its sounds heard / its held keys; the main screen, the parts
+ * heard, the held keys, the 909's sounds heard */
+static uint32_t acid_keys_lit(void)
+{
+    uint32_t m = 0, i, blink = (fm1_ms / 125u) & 1u;
+    int p = a_page_part();
+    if (a_editing()) {
+        int pat = acid_pat(a_ed), len = acid_len(a_ed, pat), pos = acid_pos(a_ed);
+        for (i = 0; i < 16u; i++) {
+            int st = a_bank * 16 + (int)i, on;
+            if (st >= len)
+                continue;
+            on = a_ed < ACID_303A ? acid_dhit(a_ed, pat, a_voice[a_ed], st)
+                                  : acid_bgate(a_ed - ACID_303A, pat, st) != AG_REST;
+            if (acid_playing() && st == pos)
+                on = !on || blink;
+            if (on)
+                m |= 1u << key_of_white(i);
+        }
+        if (a_ed < ACID_303A)
+            m |= 1u << PUNCH_BLACK[a_voice[a_ed] % 11u];
+        return m;
+    }
+    if (p >= 0) {
+        if (p < ACID_303A) {
+            for (i = 0; i < (uint32_t)ACID_NDRUM; i++)
+                if (!acid_vmuted(p, (int)i))
+                    m |= 1u << PUNCH_BLACK[i];
+            m |= 1u << key_of_white(a_pgsnd[p]);
+            if (!acid_muted(p))
+                m |= 1u << key_of_white(15);
+        } else if (!acid_muted(p)) {
+            m |= 1u << key_of_white(0);
+        }
+        for (i = 0; i < 16u; i++)
+            if (a_pgh[i])
+                m |= 1u << key_of_white(i);
+        return m;
+    }
+    for (i = 0; i < ACID_NPARTS; i++)
+        if (!acid_muted((int)i) || ((a_qmute >> i) & 1u && blink))
+            m |= 1u << key_of_white(i);
+    for (i = 0; i < 12u; i++)
+        if ((a_down >> i) & 1u)
+            m |= 1u << key_of_white(4u + i);
+    for (i = 0; i < 11u; i++)
+        if (!acid_vmuted(0, (int)i))
+            m |= 1u << PUNCH_BLACK[i];
+    return m;
+}
+static void acid_btn_leds(uint8_t *nl)               /* the button held or locked lit (locked: blinking) */
+{
+    static const uint8_t B[8] = {B_SEQ, B_ARP, B_GLO, B_EDIT, B_FX, B_SCL, B_ENV, B_LFO};
+    uint32_t i;
+    for (i = 0; i < 8u; i++)
+        if (a_hold(B[i]))
+            led_put(nl, panel.btn[B[i]], a_lock != B[i] || ((fm1_ms / 300u) & 1u) || ((fm1_in.buttons >> panel.btn[B[i]]) & 1u));
+}
+
 /* ----------------------------------------------------------- screen --- */
 static const char *const ACID_PART[ACID_NPARTS] = {"909", "808", "303 A", "303 B"};
 

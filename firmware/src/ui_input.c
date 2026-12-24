@@ -238,6 +238,11 @@ UI_SMALL static void ui_leds(void)
         led_pos_init();
         ready = 1;
     }
+#if MOSS_ACID
+    if (acid_on)                                   /* (MOSS v3) ACID: its own buttons and keys (ui_acid.c) */
+        acid_btn_leds(nl);
+    else
+#endif
     led_put(nl, panel.btn[ui.layer != LY_PLAY ? LAYER_BTN[ui.layer] : cur_btn()],
             ly_lock == LY_PLAY || ((fm1_ms / 300u) & 1u) != 0u || (fm1_in.buttons & ly_bit[ly_lock % LY_COUNT]) != 0u);   /* locked: blinks */
     led_put(nl, panel.btn[B_PLAY], play_led() || (song.playing && !song.rec && ft_on) ||
@@ -256,6 +261,12 @@ UI_SMALL static void ui_leds(void)
     }
     keys = keys_lit();
     guide = (keys_guide() | keys_notes_dim()) & ~keys;
+#if MOSS_ACID
+    if (acid_on) {
+        keys = acid_keys_lit();
+        guide = (1u << key_of_white(0) | 1u << key_of_white(4) | 1u << key_of_white(8) | 1u << key_of_white(12)) & ~keys;
+    }
+#endif
     back = lights_keys_mask() & ~keys & ~guide;
     for (k = 0; k < 27u; k++) {
         led_put(nl, 14u + k, (int)((keys >> k) & 1u));
