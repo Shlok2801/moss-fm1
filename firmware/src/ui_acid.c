@@ -37,7 +37,8 @@
  *     (in ACID, FX is the 909's page: MOSS's punch-ins are not on the keys here)
  *   Hold SEQ, ARP, GLO, EDIT, FX, SEL, ENV or LFO and tap HOME: locked open (hands free); HOME again or that button unlocks
  *   NEW / MUTATE write over a 303's line
- *   REC held 2 s: CLEAR. The main screen: every part empty; the step editor or a part page: that part only */
+ *   REC held 2 s: CLEAR. The main screen: every part empty; the step editor or a part page: that part only
+ *   SAVE + the top black key, twice within 3 s: every part empty (the same as in MOSS) */
 static int acid_core1_job_ok;
 int acid_core1_run(void (*fn)(uint32_t), uint32_t arg)   /* (acid.h) the 808 on the second core, as X0X */
 {
@@ -456,6 +457,23 @@ UI_SMALL static void a_hold_key(int h, int on)    /* h: 0 KICK OUT .. 11 DROP */
 UI_SMALL static void acid_key(uint32_t k, uint32_t down)
 {
     int w = (int)punch_key(k), bl = a_black(k);
+    if (down && bl == 10 && a_btn(B_SAVE)) {          /* SAVE + the top black key twice: CLEAR ALL, as in MOSS */
+        static uint8_t armed;
+        static uint32_t armed_ms;
+        int q;
+        if (!(armed && fm1_ms - armed_ms < 3000u)) {
+            armed = 1, armed_ms = fm1_ms;
+            ui_message("AGAIN: CLEAR ALL");
+            return;
+        }
+        armed = 0;
+        for (q = 0; q < ACID_NPARTS; q++)
+            acid_clear(q, acid_pat(q));
+        a_held = -1;
+        ui_message("ALL CLEARED");
+        ui.force = 1;
+        return;
+    }
     if (!down && w >= 0 && a_pgh[w]) {               /* a part page's held key let go (page open or not) */
         pg_hold(a_pgh[w] - 1, w, 0);
         a_pgh[w] = 0;

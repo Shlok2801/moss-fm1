@@ -358,6 +358,16 @@ int main(int argc, char **argv)
         check(!any, "main screen + REC 2 s: everything cleared");
     }
 
+    /* SAVE + top black key twice: every part empty */
+    hold(B_SEQ); knob(EN_ALGO, -3); key(black(0)); key(white(0)); let(B_SEQ); frame();
+    check(acid_dhit(0, acid_pat(ACID_909), 0, 0), "(a 909 kick written)");
+    hold(B_SAVE); frame();
+    key(black(10));
+    check(acid_dhit(0, acid_pat(ACID_909), 0, 0), "ACID: SAVE + top black key once: armed only");
+    key(black(10));
+    let(B_SAVE); frame();
+    check(!acid_dhit(0, acid_pat(ACID_909), 0, 0), "twice: all cleared");
+
     /* random use: every draw stays on the screen (lcd_blit asserts), nothing stuck */
     {
         uint32_t seed = 12345, n;
