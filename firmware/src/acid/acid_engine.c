@@ -391,6 +391,21 @@ void acid_copy(int from, int to)
     if ((unsigned)from < NPAT && (unsigned)to < NPAT && from != to)
         pats[to] = pats[from];
 }
+/* (MOSS) each part's step length (16ths, 16th triplets, 32nds, 8th triplets) and the 303s' direction */
+static uint8_t *part_field(int part, int pat, int dir)
+{
+    if ((unsigned)pat >= NPAT || part < 0)
+        return 0;
+    if (part < NKIT)
+        return dir ? 0 : &pats[pat].drum[part].rate;
+    if (part < NKIT + NBASS)
+        return dir ? &pats[pat].bass[part - NKIT].dir : &pats[pat].bass[part - NKIT].rate;
+    return 0;
+}
+int acid_rate(int part, int pat) { uint8_t *f = part_field(part, pat, 0); return f ? *f & 3 : 0; }
+void acid_rate_set(int part, int pat, int r) { uint8_t *f = part_field(part, pat, 0); if (f) *f = (uint8_t)(r & 3); }
+int acid_dir(int part, int pat) { uint8_t *f = part_field(part, pat, 1); return f ? *f & 3 : 0; }
+void acid_dir_set(int part, int pat, int d) { uint8_t *f = part_field(part, pat, 1); if (f) *f = (uint8_t)(d & 3); }
 int acid_len(int part, int pat)
 {
     if ((unsigned)pat >= NPAT)

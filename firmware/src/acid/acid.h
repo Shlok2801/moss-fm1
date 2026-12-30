@@ -76,7 +76,13 @@ const char *acid_groove_name(int g);
 enum { AH_ACC, AH_SLIDE };
 void acid_hold(int what, int on);
 void acid_hold_b(int b, int what, int on);   /* one 303 only */
-void acid_hold_kit(int kit, int on);         /* every hit of a kit accented while on */                       /* the line again from its seed (after acid_gen_set) */
+void acid_hold_kit(int kit, int on);
+/* (MOSS) a part's step length: 0 1/16, 1 1/16 triplet, 2 1/32, 3 1/8 triplet; a 303's direction: 0 forward,
+ * 1 reverse, 2 ping-pong, 3 random */
+int acid_rate(int part, int pat);
+void acid_rate_set(int part, int pat, int r);
+int acid_dir(int part, int pat);
+void acid_dir_set(int part, int pat, int d);         /* every hit of a kit accented while on */                       /* the line again from its seed (after acid_gen_set) */
 enum { AG_DENS, AG_ACC, AG_SLIDE, AG_OCTS, AG_ROOT, AG_SCALE, AG_BASEOCT, AG_MUTBARS, AG_N };
 int acid_gen_get(int b, int k);
 void acid_gen_set(int b, int k, int v);

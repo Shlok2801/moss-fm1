@@ -24,7 +24,8 @@
  *     303s   white key tapped: the step a note / a rest; a step held + KNOB 1..4: NOTE, GATE (rest/note/tie),
  *            ACCENT, SLIDE; ENV + white key: accent, LFO + white key: slide
  *     drums  black key: picks the sound (and plays it); white key: its hit on that step; ENV + white key: accent
- *     KNOB 1 LENGTH, KNOB 2 SWING (no step held); OCT- / OCT+: steps 1-16, 17-32 ... of a longer pattern
+ *     KNOB 1 LENGTH (1..64, each part its own: polymeter), KNOB 2 SWING, KNOB 3 RATE (1/16, 1/16T, 1/32, 1/8T),
+ *     KNOB 4 DIR (303s: forward, reverse, ping-pong, random) (no step held); OCT- / OCT+: steps 1-16, 17-32 ...
  *   PART PAGES: hold FX (909), SEL (808), ENV (303 A) or LFO (303 B) for that part alone (let go: back)
  *     drums  black keys: each sound muted / back; white keys 1..11: the sound the knobs play with;
  *            key 13 ALL ON (every sound back), key 14 ACCENT (held: every hit of the kit accented), key 15 CLEAR
@@ -181,6 +182,10 @@ UI_SMALL static void ed_knob(uint32_t k, int32_t s)
         acid_len_set(a_ed, pat, (int)clamp(acid_len(a_ed, pat) + s, 1, ACID_NSTEPS));
     else if (k == 1u)
         acid_swing((int)clamp(acid_swing_get() + s, 0, 100));
+    else if (k == 2u)                                 /* the part's step length */
+        acid_rate_set(a_ed, pat, (int)clamp(acid_rate(a_ed, pat) + (s > 0 ? 1 : -1), 0, 3));
+    else if (a_ed >= ACID_303A)                       /* a 303's direction */
+        acid_dir_set(a_ed, pat, (int)clamp(acid_dir(a_ed, pat) + (s > 0 ? 1 : -1), 0, 3));
 }
 
 /* ------------------------------------------------------------- the part pages (FX / SEL / ENV / LFO held) --- */
@@ -852,9 +857,14 @@ UI_SMALL static void ed_draw(uint32_t *head, uint32_t *tiles, uint32_t *foot, ti
         str_cpy(v[2], acid_bacc(b, pat, a_held) ? "on" : "off", 10);
         str_cpy(v[3], acid_bslide(b, pat, a_held) ? "on" : "off", 10);
     } else {
+        static const char *const RT[4] = {"1/16", "1/16T", "1/32", "1/8T"}, *const DR[4] = {"fwd", "rev", "pong", "rnd"};
         fmt_int(v[0], len), ratio[0] = len * 1000 / ACID_NSTEPS;
         fmt_int(v[1], 50 + acid_swing_get() / 4), ratio[1] = acid_swing_get() * 10;
-        v[2][0] = v[3][0] = 0;
+        lab[2] = "rate", str_cpy(v[2], RT[acid_rate(a_ed, pat)], 10);
+        if (!drums)
+            lab[3] = "dir", str_cpy(v[3], DR[acid_dir(a_ed, pat)], 10);
+        else
+            v[3][0] = 0;
     }
     if (a_lock == B_SEQ)
         str_cpy(sub + str_len(sub), " LOCK", 6);

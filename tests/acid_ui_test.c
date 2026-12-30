@@ -234,6 +234,9 @@ int main(int argc, char **argv)
         check(acid_bgate(0, pat, s) == AG_REST, "303: tapped again: a rest");
         hold(B_LFO); key(white(s)); let(B_LFO); frame();
         check(acid_bslide(0, pat, s) == 0, "303: LFO + key: slide off");
+        knob(EN_K4, 1); knob(EN_K4, 1);
+        check(acid_dir(ACID_303A, pat) == 2, "303: KNOB 4 two detents: direction ping-pong");
+        knob(EN_K4, -1); knob(EN_K4, -1);
     }
     knob(EN_ALGO, -2);
     check(a_ed == ACID_909, "SEQ + ALGORITHM: the 909");
@@ -257,6 +260,9 @@ int main(int argc, char **argv)
         knob(EN_K1, -4);
         check(acid_len(ACID_909, pat) == 12, "KNOB 1: length 12");
         knob(EN_K1, 4);
+        knob(EN_K3, 1);
+        check(acid_rate(ACID_909, pat) == 1, "KNOB 3: the 909's rate 1/16T");
+        knob(EN_K3, -1);
         ppm("acid-edit-909");
     }
     tap(B_HOME);
@@ -357,6 +363,18 @@ int main(int argc, char **argv)
         for (j = 0; j < 16; j++) any += acid_bgate(0, acid_pat(ACID_303A), j) != AG_REST;
         check(!any, "main screen + REC 2 s: everything cleared");
     }
+
+    /* polymeter: the 909 on 12 steps, 303 A on 16: they drift apart */
+    acid_len_set(ACID_909, acid_pat(ACID_909), 12);
+    {
+        int diverged = 0;
+        for (i = 0; i < 600; i++) {
+            frame();
+            if (acid_pos(ACID_909) != acid_pos(ACID_303A) % 12) diverged = 1;
+        }
+        check(diverged && acid_playing(), "lengths 12 and 16 run each on its own (polymeter)");
+    }
+    acid_len_set(ACID_909, acid_pat(ACID_909), 16);
 
     /* SAVE + top black key twice: every part empty */
     hold(B_SEQ); knob(EN_ALGO, -3); key(black(0)); key(white(0)); let(B_SEQ); frame();
