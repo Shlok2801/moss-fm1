@@ -402,8 +402,29 @@ UI_SMALL static void layer_key(uint32_t layer, uint32_t k, uint32_t down)
     }
     case LY_SONG: {                                     /* sections A..D: play, store; loop / song; SONG REC */
         char b[2] = {0, 0};
-        if (w < 0)
+        if (w < 0) {                                    /* (MOSS) the top black key, tapped twice: CLEAR ALL, every
+                                                         * track's steps gone (sounds and sections A..D kept; no undo:
+                                                         * undo holds one track) */
+            static uint8_t clr_armed;
+            static uint32_t clr_ms;
+            uint32_t i;
+            if (k != PUNCH_BLACK[10])
+                return;
+            if (!(clr_armed && fm1_ms - clr_ms < 3000u)) {
+                clr_armed = 1;
+                clr_ms = fm1_ms;
+                ui_message("AGAIN: CLEAR ALL");
+                return;
+            }
+            clr_armed = 0;
+            fm1_irq_off();
+            undo.valid = 0;
+            for (i = 0; i < NTRK; i++)
+                track_defaults_steps(&trk[i]);
+            fm1_irq_on();
+            ui_message("ALL STEPS CLEARED");
             return;
+        }
         b[0] = (char)('A' + (w & 3));
         if (w < 4) {
             if (arrangement_clock.running) {

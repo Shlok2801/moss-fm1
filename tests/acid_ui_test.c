@@ -62,6 +62,30 @@ int main(int argc, char **argv)
     }
     usb.config = 0;
 
+    /* (MOSS) SAVE held + the top black key twice: CLEAR ALL steps, sounds kept */
+    {
+        static track_t was[NTRK], after[NTRK];
+        int t, cleared = 1, changed = 0;
+        for (t = 0; t < NTRK; t++)                   /* (something in every track's steps first) */
+            memset(&trk[t].step[3], 0x5A, sizeof trk[t].step[3]);
+        memcpy(was, trk, sizeof trk);
+        hold(B_SAVE); frames(30);
+        key(PUNCH_BLACK[10]);
+        check(!memcmp(was[0].step, trk[0].step, sizeof trk[0].step), "SAVE + top black key once: armed only");
+        key(PUNCH_BLACK[10]);
+        let(B_SAVE); frames(2);
+        memcpy(after, trk, sizeof trk);
+        for (t = 0; t < NTRK; t++) {                 /* (cleared = clearing again in place changes nothing) */
+            track_defaults_steps(&trk[t]);
+            cleared &= !memcmp(after[t].step, trk[t].step, sizeof trk[t].step);
+            changed |= memcmp(was[t].step, after[t].step, sizeof trk[t].step) != 0;
+        }
+        check(cleared && changed, "twice: every track's steps cleared");
+        check(trk[0].engine == was[0].engine && !memcmp(was[1].p + P_E0, after[1].p + P_E0, 4), "the sounds kept");
+        for (t = 0; t < NTRK; t++)                   /* (the rest of the test as before: its steps empty again) */
+            track_defaults_steps(&trk[t]);
+    }
+
     /* MOSS playing, then the menu's ACID MODE: MOSS stops, the screen is ACID's */
     transport_req = 1; frames(3);
     check(song.playing, "MOSS plays first");
