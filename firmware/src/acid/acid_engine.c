@@ -343,6 +343,23 @@ void acid_swing(int pct)
 }
 int acid_swing_get(void) { return pats[seq.ppat[TRK_DRUM]].swing; }
 int acid_pos(int part) { return seq.playing && (unsigned)part < ACID_NPARTS ? seq.t[part].pos : -1; }
+/* (MOSS) a drum sound's own length (0: the kit's) and the step it plays */
+int acid_vlen(int kit, int pat, int v)
+{
+    return (unsigned)pat < NPAT && (unsigned)kit < NKIT && (unsigned)v < NDRUM ? pats[pat].drum[kit].vlen[v] : 0;
+}
+void acid_vlen_set(int kit, int pat, int v, int len)
+{
+    if ((unsigned)pat < NPAT && (unsigned)kit < NKIT && (unsigned)v < NDRUM)
+        pats[pat].drum[kit].vlen[v] = (uint8_t)(len < 0 ? 0 : len > NSTEPS ? NSTEPS : len);
+}
+int acid_vpos(int kit, int v)
+{
+    int l = acid_vlen(kit, seq.ppat[kit], v);
+    if (!seq.playing || (unsigned)kit >= NKIT)
+        return -1;
+    return l ? (int)(seq.t[kit].steps % (uint32_t)l) : seq.t[kit].pos;
+}
 int acid_pat(int part) { return (unsigned)part < ACID_NPARTS ? seq.ppat[part] : 0; }
 int acid_cued(int part) { return (unsigned)part < ACID_NPARTS ? seq_cue_of(&seq, part) : -1; }
 void acid_cue(int part, int pat)
@@ -380,6 +397,8 @@ void acid_clear(int part, int pat)
                 p->drum[part].hit[v][s] = 0;
         for (s = 0; s < NSW; s++)
             p->drum[part].accent[s] = 0;
+        for (v = 0; v < NDRUM; v++)
+            p->drum[part].vlen[v] = 0;
     } else if (part < NKIT + NBASS) {
         bpart_t *b = &p->bass[part - NKIT];
         for (s = 0; s < NSTEPS; s++)

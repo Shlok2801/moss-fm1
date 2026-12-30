@@ -55,6 +55,7 @@ typedef struct {
     uint8_t len;                      /* 1..64 */
     uint8_t rate;
     uint8_t rsv[2];
+    uint8_t vlen[NDRUM];              /* (MOSS) a sound's own length, 1..64; 0 = the kit's (len) */
 } dpart_t;
 
 /* BREAK: the generator's settings (dsp/breaks.h) and the steps it may play on */

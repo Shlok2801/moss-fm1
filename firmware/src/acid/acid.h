@@ -79,6 +79,9 @@ void acid_hold_b(int b, int what, int on);   /* one 303 only */
 void acid_hold_kit(int kit, int on);
 /* (MOSS) a part's step length: 0 1/16, 1 1/16 triplet, 2 1/32, 3 1/8 triplet; a 303's direction: 0 forward,
  * 1 reverse, 2 ping-pong, 3 random */
+int acid_vlen(int kit, int pat, int v);       /* (MOSS) a drum sound's own length, 0 = the kit's */
+void acid_vlen_set(int kit, int pat, int v, int len);
+int acid_vpos(int kit, int v);                /* the step that sound plays now, -1 stopped */
 int acid_rate(int part, int pat);
 void acid_rate_set(int part, int pat, int r);
 int acid_dir(int part, int pat);

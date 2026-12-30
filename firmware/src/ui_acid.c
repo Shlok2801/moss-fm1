@@ -110,6 +110,12 @@ UI_SMALL static void acid_mode_set(int on)
 
 
 /* ------------------------------------------------------------- the step editor (SEQ held) --- */
+static int ed_len(void)                           /* the steps shown: a drum sound's own length, else the part's */
+{
+    int pat = acid_pat(a_ed), vl = a_ed < ACID_303A ? acid_vlen(a_ed, pat, a_voice[a_ed]) : 0;
+    return vl ? vl : acid_len(a_ed, pat);
+}
+static int ed_pos(void) { return a_ed < ACID_303A ? acid_vpos(a_ed, a_voice[a_ed]) : acid_pos(a_ed); }
 static void acid_note_txt(char *b, int n)
 {
     static const char NM[12][3] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -128,7 +134,7 @@ UI_SMALL static void ed_key(uint32_t k, uint32_t down)
             acid_drum_hit(kit, bl, a_btn(B_ENV));
             return;
         }
-        if (w < 0 || (s = a_bank * 16 + w) >= acid_len(a_ed, pat))
+        if (w < 0 || (s = a_bank * 16 + w) >= ed_len())
             return;
         if (a_btn(B_ENV))
             acid_daccflip(kit, pat, s);
@@ -186,6 +192,12 @@ UI_SMALL static void ed_knob(uint32_t k, int32_t s)
         acid_rate_set(a_ed, pat, (int)clamp(acid_rate(a_ed, pat) + (s > 0 ? 1 : -1), 0, 3));
     else if (a_ed >= ACID_303A)                       /* a 303's direction */
         acid_dir_set(a_ed, pat, (int)clamp(acid_dir(a_ed, pat) + (s > 0 ? 1 : -1), 0, 3));
+    else {                                            /* drums: the sound's own length (0: the kit's) */
+        int v = a_voice[a_ed];
+        acid_vlen_set(a_ed, pat, v, (int)clamp(acid_vlen(a_ed, pat, v) + s, 0, ACID_NSTEPS));
+        if (a_bank * 16 >= ed_len())
+            a_bank = 0;
+    }
 }
 
 /* ------------------------------------------------------------- the part pages (FX / SEL / ENV / LFO held) --- */
@@ -635,7 +647,7 @@ static void acid_input(uint32_t pressed, uint32_t home)
         if (a_editing()) {                            /* the step editor: the part edited */
             a_ed = (uint8_t)clamp(a_ed + s, 0, ACID_NPARTS - 1);
             a_held = -1;
-            if (a_bank * 16 >= acid_len(a_ed, acid_pat(a_ed)))
+            if (a_bank * 16 >= ed_len())
                 a_bank = 0;
         } else {
             a_b = (uint8_t)(s > 0 ? 1 : 0);
@@ -648,7 +660,7 @@ static void acid_input(uint32_t pressed, uint32_t home)
         ui.force = 1;
     }
     if (a_editing() && ((pressed >> panel.btn[B_OCTUP]) & 1u || (pressed >> panel.btn[B_OCTDN]) & 1u)) {
-        int nb = (acid_len(a_ed, acid_pat(a_ed)) + 15) / 16;
+        int nb = (ed_len() + 15) / 16;
         a_bank = (uint8_t)clamp(a_bank + ((pressed >> panel.btn[B_OCTUP]) & 1u ? 1 : -1), 0, nb - 1);
         ui.force = 1;
     }
@@ -669,7 +681,7 @@ static uint32_t acid_keys_lit(void)
     uint32_t m = 0, i, blink = (fm1_ms / 125u) & 1u;
     int p = a_page_part();
     if (a_editing()) {
-        int pat = acid_pat(a_ed), len = acid_len(a_ed, pat), pos = acid_pos(a_ed);
+        int pat = acid_pat(a_ed), len = ed_len(), pos = ed_pos();
         for (i = 0; i < 16u; i++) {
             int st = a_bank * 16 + (int)i, on;
             if (st >= len)
@@ -801,7 +813,7 @@ UI_SMALL static void ed_draw(uint32_t *head, uint32_t *tiles, uint32_t *foot, ti
 {
     const char *lab[4] = {"length", "swing", "", ""}, *val[4] = {v[0], v[1], v[2], v[3]};
     int32_t ratio[4] = {-1, -1, -1, -1};
-    int i, pat = acid_pat(a_ed), len = acid_len(a_ed, pat), pos = acid_pos(a_ed), drums = a_ed < ACID_303A;
+    int i, pat = acid_pat(a_ed), len = ed_len(), pos = ed_pos(), drums = a_ed < ACID_303A;
     int kit = a_ed, b = a_ed - ACID_303A;
     uint16_t col = TE_COL[a_ed & 3];
     for (i = 0; i < 16; i++) {
@@ -858,13 +870,20 @@ UI_SMALL static void ed_draw(uint32_t *head, uint32_t *tiles, uint32_t *foot, ti
         str_cpy(v[3], acid_bslide(b, pat, a_held) ? "on" : "off", 10);
     } else {
         static const char *const RT[4] = {"1/16", "1/16T", "1/32", "1/8T"}, *const DR[4] = {"fwd", "rev", "pong", "rnd"};
-        fmt_int(v[0], len), ratio[0] = len * 1000 / ACID_NSTEPS;
+        int pl = acid_len(a_ed, pat);
+        fmt_int(v[0], pl), ratio[0] = pl * 1000 / ACID_NSTEPS;
         fmt_int(v[1], 50 + acid_swing_get() / 4), ratio[1] = acid_swing_get() * 10;
         lab[2] = "rate", str_cpy(v[2], RT[acid_rate(a_ed, pat)], 10);
         if (!drums)
             lab[3] = "dir", str_cpy(v[3], DR[acid_dir(a_ed, pat)], 10);
-        else
-            v[3][0] = 0;
+        else {                                        /* the sound's own length */
+            int vl = acid_vlen(a_ed, pat, a_voice[a_ed]);
+            lab[3] = "snd len";
+            if (vl)
+                fmt_int(v[3], vl), ratio[3] = vl * 1000 / ACID_NSTEPS;
+            else
+                str_cpy(v[3], "kit", 10);
+        }
     }
     if (a_lock == B_SEQ)
         str_cpy(sub + str_len(sub), " LOCK", 6);

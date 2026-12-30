@@ -376,6 +376,29 @@ int main(int argc, char **argv)
     }
     acid_len_set(ACID_909, acid_pat(ACID_909), 16);
 
+    /* a drum sound with its own length: the 909's CH on 3 steps inside the kit's 16 */
+    hold(B_SEQ); frame();
+    knob(EN_ALGO, -3);
+    key(black(7));                                   /* CH */
+    for (i = 0; i < 3; i++) knob(EN_K4, 1);
+    check(acid_vlen(ACID_909, acid_pat(ACID_909), 7) == 3 && acid_len(ACID_909, acid_pat(ACID_909)) == 16,
+          "909 edit, CH picked, KNOB 4 3 detents: CH's own length 3, the kit still 16");
+    ppm("acid-edit-snd-len");
+    let(B_SEQ); frame();
+    {
+        int ok = 1, seen = 0;
+        for (i = 0; i < 300; i++) {
+            int vp, kp;
+            frame();
+            vp = acid_vpos(ACID_909, 7), kp = acid_pos(ACID_909);
+            if (vp < 0) continue;
+            ok &= vp < 3;
+            seen |= kp > 3;
+        }
+        check(ok && seen, "playing: CH loops its 3 steps while the kit goes round its 16");
+    }
+    acid_vlen_set(ACID_909, acid_pat(ACID_909), 7, 0);
+
     /* SAVE + top black key twice: every part empty */
     hold(B_SEQ); knob(EN_ALGO, -3); key(black(0)); key(white(0)); let(B_SEQ); frame();
     check(acid_dhit(0, acid_pat(ACID_909), 0, 0), "(a 909 kick written)");

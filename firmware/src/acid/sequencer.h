@@ -118,6 +118,8 @@ typedef struct {                      /* one part's runtime */
     uint32_t rng;                     /* DIR_RANDOM and auto-mutate */
     uint16_t bars;                    /* wraps since the pattern started (auto-mutate) */
     uint8_t ext_ticks;                /* external clock: ticks into this step */
+    uint32_t steps;                   /* (MOSS) steps fired since the start: a drum sound with its own length
+                                       * plays step (steps % its length) */
 } seq_track_t;
 
 typedef struct {

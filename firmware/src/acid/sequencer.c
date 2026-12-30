@@ -165,10 +165,11 @@ static void fire_drum(seq_t *s, int k, int p, const seq_sink_t *o)
     const dpart_t *d = dpart(s, k);
     uint32_t bit = 1u << (p & 31);
     int w = p >> 5;
-    float vel = (d->accent[w] & bit) ? 1.0f : (float)s->accent_q7 / 127.0f;
+    float vel = (d->accent[w] & bit) ? 1.0f : (float)s->accent_q7 / 127.0f;   /* (the accent row: the kit's step) */
     int v;
     for (v = 0; v < NDRUM; v++) {
-        if (!(d->hit[v][w] & bit) || ((s->mute | s->vmute) & (1u << (k * NDRUM + v))))
+        int vp = d->vlen[v] ? (int)(s->t[k].steps % d->vlen[v]) : p;   /* (MOSS) a sound with its own length */
+        if (!(d->hit[v][vp >> 5] & (1u << (vp & 31))) || ((s->mute | s->vmute) & (1u << (k * NDRUM + v))))
             continue;
         if (!o->drum(o->ctx, k, v, vel))
             continue;                                /* its chance said no: no MIDI either */
@@ -330,9 +331,11 @@ static uint32_t fire_step(seq_t *s, int t, const seq_sink_t *o)
         p = (bass && bpart(s, t - TRK_BASS0)->dir == DIR_REV) ? seq_part_len(s, t) - 1 : 0;
         tr->started = 1;
         tr->odd = 0;
+        tr->steps = 0;
         wrapped = 0;
     } else {
         tr->odd ^= 1u;
+        tr->steps++;
         p = next_pos(s, t, tr->pos, 1);
         wrapped = !bass ? p == 0 : p == 0 || (bpart(s, t - TRK_BASS0)->dir == DIR_REV && p == seq_part_len(s, t) - 1);
     }
