@@ -275,8 +275,15 @@ int main(int argc, char **argv)
     check(!a_editing(), "HOME again: unlocked, back to playing");
     hold(B_ARP); frame(); tap(B_HOME); let(B_ARP); frames(2);
     check(a_knobs() == AK_GEN, "ARP held + HOME: the TB-3PO knobs locked");
-    tap(B_ARP);
-    check(a_knobs() == AK_SOUND && a_lock == NB, "ARP tapped: unlocked");
+    tap(B_FX);
+    check(a_lock == B_FX && a_page_part() == ACID_909, "locked, FX tapped: the lock moves to the 909's page");
+    tap(B_SEQ);
+    check(a_lock == B_SEQ && a_editing(), "SEQ tapped: on to the step editor, still locked");
+    hold(B_ENV); key(white(0)); let(B_ENV); frame();
+    check(a_lock == B_SEQ, "ENV + a key in the locked editor: an accent, the lock stays on SEQ");
+    hold(B_ENV); key(white(0)); let(B_ENV); frame();   /* (the accent back) */
+    tap(B_HOME);
+    check(a_knobs() == AK_SOUND && a_lock == NB && !a_editing(), "HOME: unlocked");
     let(B_SEQ); frame();
     check(!a_editing(), "SEQ let go: back to playing");
     key(white(0));

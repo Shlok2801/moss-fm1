@@ -36,7 +36,8 @@
  *            held, that 303 only: 9..12 ACCENT, SLIDE, DRIVE, OPEN; 13..16 OCT UP, ECHO, VERB, CUT
  *            knobs CUTOFF RESO ENVMOD DECAY of that 303 (OCT+ / OCT-: ACCENT DRIVE DLY REV)
  *     (in ACID, FX is the 909's page: MOSS's punch-ins are not on the keys here)
- *   Hold SEQ, ARP, GLO, EDIT, FX, SEL, ENV or LFO and tap HOME: locked open (hands free); HOME again or that button unlocks
+ *   Hold SEQ, ARP, GLO, EDIT, FX, SEL, ENV or LFO and tap HOME: locked open (hands free); while locked, a tap on
+ *   another of them moves the lock to it (screen to screen); HOME unlocks
  *   NEW / MUTATE write over a 303's line
  *   REC held 2 s: CLEAR. The main screen: every part empty; the step editor or a part page: that part only
  *   SAVE + the top black key, twice within 3 s: every part empty (the same as in MOSS) */
@@ -64,6 +65,9 @@ static int8_t a_held = -1;                        /* the step held (its white ke
 static uint8_t a_note[2] = {36, 36};              /* each 303's last note (a new step takes it) */
 static uint8_t a_lock = NB;                       /* a hold button locked open (held + HOME tapped), NB = none */
 static int a_hold(uint32_t b) { return a_lock == b || ((fm1_in.buttons >> panel.btn[b]) & 1u); }
+static const uint8_t A_LB[8] = {B_SEQ, B_ARP, B_GLO, B_EDIT, B_FX, B_SCL, B_ENV, B_LFO};   /* the lockable buttons */
+static uint8_t a_sw = NB, a_sw_keyed;            /* locked: another of them pressed (moves the lock when let go,
+                                                   * unless a key was played meanwhile) */
 static int a_editing(void) { return a_hold(B_SEQ); }
 static const uint8_t A_PGBTN[ACID_NPARTS] = {B_FX, B_SCL, B_ENV, B_LFO};   /* the part pages' buttons */
 static uint8_t a_pgsnd[2], a_pgset;               /* each kit's sound on its page; the knob set (OCT+/-) */
@@ -581,30 +585,47 @@ static void acid_input(uint32_t pressed, uint32_t home)
     uint32_t k;
     int32_t s;
     int pos;
-    {                                                 /* hold SEQ / ARP / GLO / EDIT + tap HOME: locked open, as MOSS's
-                                                       * layers; HOME again, or that button tapped, unlocks */
-        static const uint8_t LB[8] = {B_SEQ, B_ARP, B_GLO, B_EDIT, B_FX, B_SCL, B_ENV, B_LFO};
-        if (a_lock != NB && (home == BT_TAP || ((pressed >> panel.btn[a_lock]) & 1u))) {
+    {                                                 /* hold SEQ / ARP / GLO / EDIT / FX / SEL / ENV / LFO + tap HOME:
+                                                       * locked open. While locked, tapping another of them moves the
+                                                       * lock there (screen to screen); HOME again unlocks */
+        if (a_lock != NB && home == BT_TAP) {
             if (a_lock == B_SEQ)
                 a_held = -1;
             a_lock = NB;
-            pressed &= ~(1u << panel.btn[B_SEQ]);
+            a_sw = NB;
             ui.force = 1;
         } else if (home == BT_TAP) {
             for (k = 0; k < 8u; k++)
-                if ((fm1_in.buttons >> panel.btn[LB[k]]) & 1u) {
-                    a_lock = LB[k];
+                if ((fm1_in.buttons >> panel.btn[A_LB[k]]) & 1u) {
+                    a_lock = A_LB[k];
                     ui_message("LOCKED");
                     ui.force = 1;
                     break;
                 }
+        } else if (a_lock != NB) {
+            for (k = 0; k < 8u; k++)                  /* a press: a move, if no key is played before it is let go
+                                                       * (ENV / LFO + a key in the editor stay accent / slide) */
+                if (A_LB[k] != a_lock && ((pressed >> panel.btn[A_LB[k]]) & 1u))
+                    a_sw = A_LB[k], a_sw_keyed = 0;
         }
     }
     while (lk_r != lk_w) {                            /* the keys (seq.c key_down / key_up, KB_ACID) */
         uint32_t e = lk_q[lk_r % LKQ];
         lk_r++;
-        if ((e >> 8) == KB_ACID)
+        if ((e >> 8) == KB_ACID) {
+            if ((e >> 7) & 1u)
+                a_sw_keyed = 1;
             acid_key(e & 31u, (e >> 7) & 1u);
+        }
+    }
+    if (a_sw != NB && !((fm1_in.buttons >> panel.btn[a_sw]) & 1u)) {   /* the button let go: the lock moves */
+        if (!a_sw_keyed && a_lock != NB) {
+            if (a_lock == B_SEQ)
+                a_held = -1;
+            a_lock = a_sw;
+            ui.force = 1;
+        }
+        a_sw = NB;
     }
     pos = acid_pos(ACID_909);
     if (a_qmute && (!acid_playing() || (pos >= 0 && pos < a_lastpos))) {   /* a new bar: the mutes waiting */
